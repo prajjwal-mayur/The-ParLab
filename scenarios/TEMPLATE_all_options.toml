@@ -1,5 +1,5 @@
 # ===========================================================================
-#  TEMPLATE - every setting Bridge Lab understands, with explanations.
+#  TEMPLATE - every setting The ParLab understands, with explanations.
 #  Copy this file (or one of the examples), give it a new name ending in .toml,
 #  and change what you need. Anything after # is a comment.
 #
@@ -17,7 +17,7 @@ my_seat       = "S"     # your seat. Partner is opposite. LHO = next after you, 
 [auction]
 # Every call made before your turn, in order, STARTING WITH THE DEALER.
 # Calls: Pass (or P), X (double), XX (redouble), 1C ... 7NT.
-# Bridge Lab checks that it's then your turn and that your calls are legal.
+# The ParLab checks that it's then your turn and that your calls are legal.
 before  = ["1D"]
 # The calls you want to compare. The first one is the baseline the others are measured against.
 compare = ["1S", "X"]
