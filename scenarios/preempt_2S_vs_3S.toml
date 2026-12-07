@@ -1,0 +1,28 @@
+# ---------------------------------------------------------------------------
+#  First seat: open 2S (weak two) or 3S (preempt) with a 7-card suit?
+#  The question behind Bridge Lab: does the extra preemption gain more than
+#  it costs when partner has the good hand?
+# ---------------------------------------------------------------------------
+
+title = "Weak 2S or 3S preempt, first seat"
+
+[table]
+dealer        = "S"
+vulnerability = "None"
+my_seat       = "S"
+
+[auction]
+before  = []                     # you are the dealer, nobody has called yet
+compare = ["2S", "3S", "Pass"]   # first = baseline; you can compare 3 or more calls
+ben_chooses_too = true
+
+[my_hand]
+cards = "KQTxxxx.x.Jxx.xx"
+
+# Nobody else has called yet, so the other three hands can be anything:
+# no [hands] sections needed.
+
+[run]
+deals = 1000
+seed  = 1
+mode  = "nn"

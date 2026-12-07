@@ -1,0 +1,48 @@
+# ---------------------------------------------------------------------------
+#  1S overcall or 2S jump overcall after  Pass - Pass - 1H ?
+#  (This reproduces Mayur's original ben_overcall_v02 run.)
+#
+#  Lines starting with # are comments - Bridge Lab ignores them.
+#  To make your own scenario: copy this file, rename it, change the values.
+# ---------------------------------------------------------------------------
+
+title = "1S vs 2S overcall after P - P - 1H"
+
+[table]
+dealer        = "W"        # N, E, S or W
+vulnerability = "Both"     # None, NS, EW or Both
+my_seat       = "S"        # the seat you are analysing
+
+[auction]
+# Calls made BEFORE your turn, starting with the dealer's call.
+before  = ["Pass", "Pass", "1H"]
+# The calls you want to compare at your turn. The FIRST one is the baseline.
+compare = ["1S", "2S"]
+# Also let Ben pick your call, to see what the robot would do?
+ben_chooses_too = true
+
+[my_hand]
+# spades.hearts.diamonds.clubs   x = any small card (a random 2-7 each deal)
+cards = "AJTxxx.xx.AQ.xxx"
+
+# What the other players can hold, given the auction so far.
+# Leave a seat out and it can hold anything.
+
+[hands.W]                   # West (LHO) passed as dealer
+hcp = "0-11"
+longest_suit_max = 5        # no 6-card suit (would have opened a weak two)
+
+[hands.N]                   # North (partner) passed
+hcp = "0-11"
+longest_suit_max = 5
+
+[hands.E]                   # East (RHO) opened 1H
+hcp = "12-21"
+hearts = "5+"
+rule = "H > S and H >= D and H >= C"        # hearts longer than spades, at least as long as either minor
+not_balanced_with_hcp = ["15-17", "20-21"]   # those would open 1NT / 2NT
+
+[run]
+deals   = 2000     # more deals = more reliable, but slower (try 50 first)
+seed    = 1        # change to get a different set of random deals
+mode    = "nn"     # "nn" = fast;  "full" = Ben thinks harder (much slower)

@@ -1,0 +1,70 @@
+# ===========================================================================
+#  TEMPLATE - every setting Bridge Lab understands, with explanations.
+#  Copy this file (or one of the examples), give it a new name ending in .toml,
+#  and change what you need. Anything after # is a comment.
+#
+#  Text values go in "quotes". Lists go in [square brackets], separated by commas.
+# ===========================================================================
+
+title = "My new scenario"        # shown at the top of the report
+notes = "Optional free text that is copied into the report."
+
+[table]
+dealer        = "E"     # N, E, S or W
+vulnerability = "None"  # None, NS, EW or Both
+my_seat       = "S"     # your seat. Partner is opposite. LHO = next after you, RHO = before you.
+
+[auction]
+# Every call made before your turn, in order, STARTING WITH THE DEALER.
+# Calls: Pass (or P), X (double), XX (redouble), 1C ... 7NT.
+# Bridge Lab checks that it's then your turn and that your calls are legal.
+before  = ["1D"]
+# The calls you want to compare. The first one is the baseline the others are measured against.
+compare = ["1S", "X"]
+ben_chooses_too = true   # also run a version where Ben picks your call (true / false)
+
+[my_hand]
+# EITHER a fixed hand: spades.hearts.diamonds.clubs,  x = random small card (2-7),
+# a void is an empty suit, e.g. "AKxxx..KQxx.Jxxx" or "AKxxx.-.KQxx.Jxxx"
+cards = "AQJxx.Kx.xx.Kxxx"
+# OR delete this [my_hand] section and describe your hand under [hands.S] (your seat) below.
+
+# ---------------------------------------------------------------------------
+# What each player can hold. One section per seat: [hands.N] [hands.E] [hands.S] [hands.W]
+# A seat with no section can hold anything. Every setting is optional.
+#
+#   hcp                   = "12-21"     high-card points (also "15+", "-11" or a single number)
+#   spades / hearts /
+#   diamonds / clubs      = "5+"        suit length ("0-2", "4", "6+" ...)
+#   balanced              = true        true = must be balanced (4333, 4432, 5332); false = must not be
+#   not_balanced_with_hcp = ["15-17"]   reject balanced hands in these ranges (they'd have opened NT)
+#   longest_suit_max      = 5           no suit longer than this
+#   longest_suit_min      = 6           must have a suit at least this long
+#   rule                  = "..."       anything else, written as a condition using:
+#                                         S H D C   = number of spades / hearts / diamonds / clubs
+#                                         HCP       = high-card points
+#                                         BAL       = balanced (True/False)
+#                                         LONGEST, SECOND, SHORTEST = longest / second-longest / shortest suit length
+#                                         and  or  not  <  >  <=  >=  ==  +  -
+#                                       e.g. "D >= C and D > H and D > S"   (diamonds is the longest suit)
+#                                            "S + H >= 9"                   (9+ cards in the majors)
+#                                            "HCP + LONGEST + SECOND >= 20" (rule of 20)
+# ---------------------------------------------------------------------------
+
+[hands.E]                 # dealer (RHO), opened 1D
+hcp = "11-21"
+diamonds = "4+"
+rule = "D >= C and D > H and D > S"
+not_balanced_with_hcp = ["15-17", "20-21"]
+
+[hands.N]                 # partner - anything (you could leave this section out)
+
+[hands.W]                 # LHO - anything
+
+[run]
+deals   = 500       # number of simulated deals. 50 for a quick test, 1000-2000 for a real answer
+seed    = 1         # same seed = same deals every time; change it for a fresh set
+mode    = "nn"      # "nn" = fast neural net bidding;  "full" = Ben simulates before bidding (very slow)
+samples = 100       # full mode only: how many hands Ben simulates per decision
+threads = 1         # full mode only: double dummy threads
+bba     = false     # use the BBA bidding engine inside Ben (Windows only, usually leave false)

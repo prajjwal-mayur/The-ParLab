@@ -1,0 +1,28 @@
+# ---------------------------------------------------------------------------
+#  With 15-17 balanced and five hearts: open 1NT or 1H?
+#  Example of describing YOUR hand instead of fixing it: every deal gives you
+#  a different hand that fits the description.
+# ---------------------------------------------------------------------------
+
+title = "1NT or 1H with 15-17 balanced and 5 hearts"
+
+[table]
+dealer        = "S"
+vulnerability = "None"
+my_seat       = "S"
+
+[auction]
+before  = []
+compare = ["1N", "1H"]       # 1N and 1NT both work
+ben_chooses_too = true
+
+# No [my_hand] section - instead, describe the hand under your own seat:
+[hands.S]
+hcp      = "15-17"
+hearts   = "5"               # exactly five
+balanced = true
+
+[run]
+deals = 1000
+seed  = 1
+mode  = "nn"
