@@ -1,0 +1,5 @@
+# Bridge Lab settings - change this to wherever YOU put Ben on your computer.
+# It's the folder that contains Ben's "src" and "models" folders.
+# Use single quotes so the backslashes are read correctly.
+
+ben_folder = 'D:\ben'
