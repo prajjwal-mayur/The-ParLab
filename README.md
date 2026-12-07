@@ -1,6 +1,6 @@
-# Bridge Lab
+# The ParLab
 
-**Which call is better?** Bridge Lab answers bidding questions like *"after Pass – Pass – 1♥, should I overcall 1♠ or jump to 2♠?"* by simulation:
+**Which call is better?** The ParLab answers bidding questions like *"after Pass – Pass – 1♥, should I overcall 1♠ or jump to 2♠?"* by simulation:
 
 1. It deals thousands of random hands that fit the auction so far.
 2. On each deal, [Ben](https://github.com/lorserker/ben) (an open-source bridge robot) bids the rest of the auction once for **each** call you want to compare, on identical cards.
@@ -12,7 +12,7 @@ You describe each situation in a short, plain-text **scenario file**. You never 
 
 ## 1. One-time setup (Windows)
 
-You need three things: Python 3.12, Ben and Bridge Lab.
+You need three things: Python 3.12, Ben and The ParLab.
 
 ### a) Python 3.12
 Download **Python 3.12** from <https://www.python.org/downloads/> (scroll to the 3.12 releases and pick the *Windows installer (64-bit)*).
@@ -33,11 +33,11 @@ py -3.12 --version
    ```
    This takes a few minutes.
 
-### c) Bridge Lab (this project)
-1. On this page, click the green **Code** button → **Download ZIP**, and unzip it (e.g. to `C:\bridge-lab`; rename the folder if it ends in `-main`).
+### c) The ParLab (this project)
+1. On this page, click the green **Code** button → **Download ZIP**, and unzip it (e.g. to `C:\ParLab`; rename the folder if it ends in `-main`).
 2. Install the double dummy solver:
    ```
-   cd /d C:\bridge-lab
+   cd /d C:\ParLab
    py -3.12 -m pip install -r requirements.txt
    ```
 3. Open **`settings.toml`** (right-click → Open with → Notepad) and set `ben_folder` to where you put Ben, e.g.
@@ -49,31 +49,31 @@ py -3.12 --version
 
 ## 2. Running a scenario
 
-Open Command Prompt in the Bridge Lab folder:
+Open Command Prompt in the ParLab folder:
 ```
-cd /d C:\bridge-lab
+cd /d C:\ParLab
 ```
 
 **Check a scenario first.** This is instant, doesn't use Ben and shows 5 example deals so you can see your conditions are right:
 ```
-py -3.12 bridge_lab.py scenarios\overcall_1S_vs_2S.toml --check
+py -3.12 parlab.py scenarios\overcall_1S_vs_2S.toml --check
 ```
 
 **Quick test run** (50 deals, about a minute):
 ```
-py -3.12 bridge_lab.py scenarios\overcall_1S_vs_2S.toml --deals 50
+py -3.12 parlab.py scenarios\overcall_1S_vs_2S.toml --deals 50
 ```
 
 **Full run** (uses the number of deals in the file):
 ```
-py -3.12 bridge_lab.py scenarios\overcall_1S_vs_2S.toml
+py -3.12 parlab.py scenarios\overcall_1S_vs_2S.toml
 ```
 
 Results appear in the **`results`** folder:
 - `..._report.txt` has the verdict, EV in IMPs and points, and the breakdown
 - `..._deals.csv` has one row per deal: all four hands, every auction, contract and score. It opens in Excel.
 
-> Tip: in Command Prompt, type `py -3.12 bridge_lab.py scenarios\` and press **Tab** to cycle through the scenario files.
+> Tip: in Command Prompt, type `py -3.12 parlab.py scenarios\` and press **Tab** to cycle through the scenario files.
 
 ---
 
