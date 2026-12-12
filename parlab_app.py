@@ -12,7 +12,7 @@ import os, sys, json, time, threading, queue, random, re, traceback, webbrowser,
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
-VERSION = "2.0 (web)"
+VERSION = "2.1 (web)"
 HERE = os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.join(HERE, "web")
 DATA = os.path.join(HERE, "data")
@@ -20,6 +20,7 @@ EXP_DIR = os.path.join(DATA, "experiments")
 RUN_DIR = os.path.join(DATA, "runs")
 FB_DIR = os.path.join(DATA, "feedback")
 SETTINGS = os.path.join(DATA, "settings.json")
+FOLDERS = os.path.join(DATA, "folders.json")
 EXAMPLES = os.path.join(HERE, "examples")
 for d in (DATA, EXP_DIR, RUN_DIR, FB_DIR):
     os.makedirs(d, exist_ok=True)
@@ -95,6 +96,7 @@ def list_experiments():
                 continue
             mine = [r for r in runs if r["exp_id"] == e.get("id")]
             out.append({"id": e.get("id"), "name": e.get("name"), "kind": e.get("kind", "duel"),
+                        "example": bool(e.get("example")) or e.get("id") in example_ids(),
                         "notes": e.get("notes", ""), "updated": e.get("updated", 0), "tags": e.get("tags", ""),
                         "runs": len(mine), "last_run": mine[0] if mine else None})
     out.sort(key=lambda x: -(x["updated"] or 0))
@@ -113,16 +115,53 @@ def list_runs(exp_id=None):
     return out
 
 
+OBSOLETE_EXAMPLES = ["example-1s-or-2s-overcall"]
+
+
+def example_ids():
+    try:
+        return {fn[:-5] for fn in os.listdir(EXAMPLES) if fn.endswith(".json")}
+    except FileNotFoundError:
+        return set()
+
+
+def refresh_summaries():
+    """Older runs: rewrite their one-line summary in the current wording."""
+    for m in list_runs():
+        if m.get("sv") == 2:
+            continue
+        r = read_json(os.path.join(RUN_DIR, m["id"] + ".json"))
+        if r:
+            m["summary"] = quick_summary(r)
+        m["sv"] = 2
+        write_json(os.path.join(RUN_DIR, m["id"] + ".meta.json"), m)
+
+
 def seed_examples():
-    """Copy the example experiments in on first start."""
-    if os.listdir(EXP_DIR) or not os.path.isdir(EXAMPLES):
+    """Copy the example experiments in on first start; tidy away examples that were dropped."""
+    first = not os.listdir(EXP_DIR)
+    runs = {m["exp_id"] for m in list_runs()}
+    for eid in OBSOLETE_EXAMPLES:
+        p = os.path.join(EXP_DIR, eid + ".json")
+        if os.path.exists(p) and eid not in runs:
+            os.remove(p)
+    if not first or not os.path.isdir(EXAMPLES):
         return
     for fn in sorted(os.listdir(EXAMPLES)):
         if fn.endswith(".json"):
             e = read_json(os.path.join(EXAMPLES, fn))
             if e:
                 e["updated"] = time.time()
+                e["example"] = True
                 write_json(os.path.join(EXP_DIR, e["id"] + ".json"), e)
+
+
+def load_folders():
+    return (read_json(FOLDERS, {}) or {}).get("folders", [])
+
+
+def save_folders(fs):
+    write_json(FOLDERS, {"folders": fs})
 
 
 # ====================================================================== the worker (runs one job at a time)
@@ -206,6 +245,7 @@ def worker():
             meta["deals"] = sum(len(r["deals"]) for r in result["runs"])
             meta["runs"] = [r["label"] for r in result["runs"]]
             meta["summary"] = quick_summary(result)
+            meta["sv"] = 2
             write_json(os.path.join(RUN_DIR, jid + ".meta.json"), meta)
             job["saved"] = True
         job["finished"] = time.time()
@@ -221,7 +261,8 @@ def quick_summary(result):
         a, b = r["lines"][0], r["lines"][1]
         xs = [E.imp(d["lines"][b]["us"] - d["lines"][a]["us"]) for d in r["deals"]]
         m = sum(xs) / len(xs)
-        return f"{E.call_text(b)} vs {E.call_text(a)}: {m:+.2f} IMPs/board"
+        word = "gains" if m >= 0 else "loses"
+        return f"{E.call_text(b)} {word} {abs(m):.2f} IMPs/board against {E.call_text(a)} (baseline)"
     except Exception:
         return ""
 
@@ -315,6 +356,14 @@ class H(BaseHTTPRequestHandler):
             if parts[0] == "experiments" and len(parts) == 2:
                 os.remove(os.path.join(EXP_DIR, safe_id(parts[1]) + ".json"))
                 return self.send_json({"ok": True})
+            if parts[0] == "folders" and len(parts) == 2:
+                fid = parts[1]
+                save_folders([f for f in load_folders() if f["id"] != fid])
+                for m in list_runs():
+                    if m.get("folder") == fid:
+                        m["folder"] = ""
+                        write_json(os.path.join(RUN_DIR, m["id"] + ".meta.json"), m)
+                return self.send_json({"ok": True})
             if parts[0] == "runs" and len(parts) == 2:
                 rid = safe_id(parts[1])
                 for ext in (".json", ".meta.json"):
@@ -340,6 +389,8 @@ class H(BaseHTTPRequestHandler):
                                    "busy": busy, "python": platform.python_version()})
         if parts[0] == "settings":
             return self.send_json(load_settings())
+        if parts[0] == "folders":
+            return self.send_json(load_folders())
         if parts[0] == "patterns":
             return self.send_json({"patterns": E.PATTERNS, "rule_names": E.RULE_NAMES,
                                    "default_passed": E.DEFAULT_PASSED})
@@ -404,10 +455,28 @@ class H(BaseHTTPRequestHandler):
             mp = os.path.join(RUN_DIR, rid + ".meta.json")
             m = read_json(mp)
             if m:
-                m["name"] = str(b.get("name", m["name"]))[:120]
+                m["name"] = (str(b.get("name", m["name"])).strip() or m["name"])[:120]
                 m["note"] = str(b.get("note", m.get("note", "")))[:2000]
+                if "folder" in b:
+                    m["folder"] = str(b["folder"] or "")
                 write_json(mp, m)
             return self.send_json({"ok": True})
+        if parts[0] == "folders":
+            fs = load_folders()
+            if len(parts) == 1:
+                name = str(b.get("name", "")).strip()[:80]
+                if not name:
+                    raise E.ParLabError("Give the folder a name.")
+                f = {"id": uuid.uuid4().hex[:10], "name": name}
+                fs.append(f)
+                save_folders(fs)
+                return self.send_json(f)
+            if len(parts) == 3 and parts[2] == "rename":
+                for f in fs:
+                    if f["id"] == parts[1]:
+                        f["name"] = str(b.get("name", f["name"])).strip()[:80] or f["name"]
+                save_folders(fs)
+                return self.send_json({"ok": True})
         if parts[0] == "feedback":
             fb = {"when": time.strftime("%Y-%m-%d %H:%M"), "app_version": VERSION, **b}
             fn = os.path.join(FB_DIR, time.strftime("%Y%m%d-%H%M%S") + ".json")
@@ -416,6 +485,7 @@ class H(BaseHTTPRequestHandler):
         if parts[0] == "import":
             e = b.get("experiment") or b
             e.pop("id", None)
+            e.pop("example", None)
             return self.send_json(self.save_experiment(e))
         self.send_json({"error": "Unknown request"}, 404)
 
@@ -438,6 +508,10 @@ class H(BaseHTTPRequestHandler):
 
 def main():
     seed_examples()
+    try:
+        refresh_summaries()
+    except Exception:
+        traceback.print_exc()
     threading.Thread(target=worker, daemon=True).start()
     port = int(os.environ.get("PARLAB_PORT", "8765"))
     srv = None

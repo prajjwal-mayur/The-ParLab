@@ -47,7 +47,7 @@ py -3.12 parlab_app.py
 ```
 Your browser opens at <http://localhost:8765>. Keep the black window open while you use it; close it to stop.
 
-The first time, open **Settings** (top right) and type where Ben is (e.g. `D:\ben`). The pill in the top corner turns to "Ben found".
+The first time, if the pill in the top corner says **Ben is offline**, click it: it explains how to get Ben and lets you type where he is (e.g. `D:\ben`).
 
 ## 3. Using it
 
@@ -55,19 +55,22 @@ Everything is explained inside the app under **How it works**, including a step-
 
 - Pick a question on the home page.
 - **The table:** your seat (1st–4th) and vulnerability. Tick several under **Sweep** to run every combination side by side.
-- **The auction so far:** choose each player's call from the dropdowns; "+ another round" for longer auctions. Each player's description is filled in with a typical meaning, which you can edit.
-- **Your options:** click calls in the bid box. The first is the baseline.
+- "+ another round" adds a round for longer auctions. Each player's description is filled in with a typical meaning of their call, which you can edit.
+- **The auction so far:** for each call, the first box is the level (or Pass, X, XX) and the second the suit.
+- **Your options:** click calls in the bid box. The first is the **baseline**; every other call is tested against it. On the results page you can swap them.
 - **What everyone holds:** exact cards (`KQJxxxx.x.xx.xxx`, x = any small card) or a description: points, suit lengths, balanced, losing trick count, controls, suit quality, wildest shape allowed, exact shapes, or any rule (`TOP3_C >= 2 and MAJ4 == 0`).
 - **Ben must agree with the earlier calls:** keeps only deals where Ben would really have made those calls.
 - **Check deals** shows example deals in a second. **Run** does the real thing, with a live estimate and a Stop button.
 
 Results show the verdict with a 95% range, where the difference comes from, a **Slice the deals** table (by your HCP, suit quality, losers, shape, partner's points or fit, seat, vulnerability...) and every deal with its auctions.
 
+Hover over any **(?)** on a results page for what a number means and where it comes from. The guide has a **How Ben bids** section: the system partner and the opponents play. On the **Results** page, sort runs into folders, rename them or delete them.
+
 Experiments and results are saved under the names you give them in the `data` folder. **Export** an experiment to send it to a friend; they **Import** it on the home page and, with the same seed, get exactly the same deals.
 
 ## 4. Feedback
 
-Use the **Feedback** button at the top of any page. It can attach the experiment you're looking at so the problem can be reproduced, and sends it as a GitHub issue (free account needed) or lets you copy the text.
+Use **Send feedback** at the bottom of any page (it opens the About page). It can attach the experiment you last opened so the problem can be reproduced, and sends it as a GitHub issue (free account needed) or lets you copy the text.
 
 ## 5. Updating
 

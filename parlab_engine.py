@@ -834,7 +834,7 @@ def summarise_live(deals, lines):
         xs = [imp(d["lines"][b]["us"] - d["lines"][a]["us"]) for d in deals]
         m = sum(xs) / len(xs)
         sd = math.sqrt(sum((x - m) ** 2 for x in xs) / max(1, len(xs) - 1))
-        out[f"{call_text(b)} vs {call_text(a)}"] = [round(m, 2), round(1.96 * sd / math.sqrt(len(xs)), 2)]
+        out[f"{call_text(b)} against {call_text(a)} (baseline)"] = [round(m, 2), round(1.96 * sd / math.sqrt(len(xs)), 2)]
     return out
 
 
