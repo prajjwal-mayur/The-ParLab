@@ -1,0 +1,65 @@
+{
+ "notes": "Partner and RHO have passed. Is 3♣ with a so-so seven-card suit better than passing?",
+ "tags": "example",
+ "ben_choice": true,
+ "ben_check": true,
+ "sweep": {
+  "positions": [],
+  "vuls": []
+ },
+ "passed": {
+  "hcp": "0-11",
+  "rule": "not (LONGEST >= 6 and HCP >= 5)"
+ },
+ "contracts": [],
+ "run": {
+  "deals": 500,
+  "seed": 1,
+  "mode": "nn",
+  "samples": 100,
+  "threads": 1
+ },
+ "id": "example-open-3c-in-3rd-seat",
+ "name": "Example: open 3♣ in 3rd seat?",
+ "kind": "duel",
+ "position": 3,
+ "vul": "none",
+ "auction": [
+  "PASS",
+  "PASS"
+ ],
+ "calls": [
+  "PASS",
+  "3C"
+ ],
+ "players": {
+  "me": {
+   "use_fixed": true,
+   "fixed": "xx.x.Kxx.KQJxxxx",
+   "cond": {}
+  },
+  "partner": {
+   "use_fixed": false,
+   "fixed": "",
+   "cond": {
+    "hcp": "0-11",
+    "rule": "not (LONGEST >= 6 and HCP >= 5)"
+   },
+   "auto_note": "Passed (no opening bid)"
+  },
+  "lho": {
+   "use_fixed": false,
+   "fixed": "",
+   "cond": {}
+  },
+  "rho": {
+   "use_fixed": false,
+   "fixed": "",
+   "cond": {
+    "hcp": "0-11",
+    "rule": "not (LONGEST >= 6 and HCP >= 5)"
+   },
+   "auto_note": "Passed (no opening bid)"
+  }
+ }
+}

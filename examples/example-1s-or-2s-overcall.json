@@ -1,0 +1,72 @@
+{
+ "notes": "",
+ "tags": "example",
+ "ben_choice": true,
+ "ben_check": true,
+ "sweep": {
+  "positions": [],
+  "vuls": []
+ },
+ "passed": {
+  "hcp": "0-11",
+  "rule": "not (LONGEST >= 6 and HCP >= 5)"
+ },
+ "contracts": [],
+ "run": {
+  "deals": 500,
+  "seed": 1,
+  "mode": "nn",
+  "samples": 100,
+  "threads": 1
+ },
+ "id": "example-1s-or-2s-overcall",
+ "name": "Example: 1♠ or 2♠ overcall after P-P-1♥",
+ "kind": "duel",
+ "position": 4,
+ "vul": "both",
+ "auction": [
+  "PASS",
+  "PASS",
+  "1H"
+ ],
+ "calls": [
+  "1S",
+  "2S"
+ ],
+ "players": {
+  "me": {
+   "use_fixed": true,
+   "fixed": "AJTxxx.xx.AQ.xxx",
+   "cond": {}
+  },
+  "partner": {
+   "use_fixed": false,
+   "fixed": "",
+   "cond": {
+    "hcp": "0-11",
+    "rule": "not (LONGEST >= 6 and HCP >= 5)"
+   },
+   "auto_note": "Passed (no opening bid)"
+  },
+  "lho": {
+   "use_fixed": false,
+   "fixed": "",
+   "cond": {
+    "hcp": "0-11",
+    "rule": "not (LONGEST >= 6 and HCP >= 5)"
+   },
+   "auto_note": "Passed (no opening bid)"
+  },
+  "rho": {
+   "use_fixed": false,
+   "fixed": "",
+   "cond": {
+    "hcp": "11-21",
+    "hearts": "5+",
+    "rule": "H > S or (H == S and H >= 6)",
+    "nb_hcp": "15-17, 20-21"
+   },
+   "auto_note": "Opened 1♥"
+  }
+ }
+}

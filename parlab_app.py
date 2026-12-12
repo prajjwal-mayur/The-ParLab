@@ -1,0 +1,470 @@
+#!/usr/bin/env python3
+"""
+The ParLab - web app.
+
+Start it (Windows command prompt, in the ParLab folder):
+    py -3.12 parlab_app.py
+
+Your browser opens at http://localhost:8765. Everything runs on your own computer: experiments and
+results are saved in the "data" folder next to this file. Close the command prompt window to stop it.
+"""
+import os, sys, json, time, threading, queue, random, re, traceback, webbrowser, uuid, platform
+from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+from urllib.parse import urlparse, parse_qs
+
+VERSION = "2.0 (web)"
+HERE = os.path.dirname(os.path.abspath(__file__))
+WEB = os.path.join(HERE, "web")
+DATA = os.path.join(HERE, "data")
+EXP_DIR = os.path.join(DATA, "experiments")
+RUN_DIR = os.path.join(DATA, "runs")
+FB_DIR = os.path.join(DATA, "feedback")
+SETTINGS = os.path.join(DATA, "settings.json")
+EXAMPLES = os.path.join(HERE, "examples")
+for d in (DATA, EXP_DIR, RUN_DIR, FB_DIR):
+    os.makedirs(d, exist_ok=True)
+
+try:
+    sys.stdout.reconfigure(errors="replace")
+except Exception:
+    pass
+sys.path.insert(0, HERE)
+import parlab_engine as E
+
+try:
+    import endplay  # noqa
+    ENDPLAY_OK, ENDPLAY_ERR = True, ""
+except Exception as e:     # the app still opens, and tells the user what to install
+    ENDPLAY_OK, ENDPLAY_ERR = False, str(e)
+
+
+# ====================================================================== storage
+def slugify(name):
+    s = re.sub(r"[^A-Za-z0-9]+", "-", str(name)).strip("-").lower()[:60]
+    return s or "experiment"
+
+
+def read_json(path, default=None):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except FileNotFoundError:
+        return default
+    except json.JSONDecodeError:
+        return default
+
+
+def write_json(path, obj):
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(obj, f, ensure_ascii=False, separators=(",", ":"))
+    os.replace(tmp, path)
+
+
+def safe_id(x):
+    if not re.fullmatch(r"[A-Za-z0-9_\-]{1,120}", str(x or "")):
+        raise E.ParLabError("Bad id.")
+    return x
+
+
+def load_settings():
+    s = read_json(SETTINGS, {}) or {}
+    if not s.get("ben_folder"):
+        old = os.path.join(HERE, "settings.toml")          # from the command-line version
+        if os.path.exists(old):
+            try:
+                import tomllib
+                with open(old, "rb") as f:
+                    s["ben_folder"] = tomllib.load(f).get("ben_folder", "")
+            except Exception:
+                pass
+    s.setdefault("ben_folder", "")
+    s.setdefault("your_name", "")
+    s.setdefault("feedback_email", "")
+    s.setdefault("github_repo", "prajjwal-mayur/The-ParLab")
+    return s
+
+
+def list_experiments():
+    out = []
+    runs = list_runs()
+    for fn in os.listdir(EXP_DIR):
+        if fn.endswith(".json"):
+            e = read_json(os.path.join(EXP_DIR, fn))
+            if not e:
+                continue
+            mine = [r for r in runs if r["exp_id"] == e.get("id")]
+            out.append({"id": e.get("id"), "name": e.get("name"), "kind": e.get("kind", "duel"),
+                        "notes": e.get("notes", ""), "updated": e.get("updated", 0), "tags": e.get("tags", ""),
+                        "runs": len(mine), "last_run": mine[0] if mine else None})
+    out.sort(key=lambda x: -(x["updated"] or 0))
+    return out
+
+
+def list_runs(exp_id=None):
+    out = []
+    for fn in os.listdir(RUN_DIR):
+        if not fn.endswith(".meta.json"):
+            continue
+        m = read_json(os.path.join(RUN_DIR, fn))
+        if m and (exp_id is None or m.get("exp_id") == exp_id):
+            out.append(m)
+    out.sort(key=lambda x: -(x.get("started") or 0))
+    return out
+
+
+def seed_examples():
+    """Copy the example experiments in on first start."""
+    if os.listdir(EXP_DIR) or not os.path.isdir(EXAMPLES):
+        return
+    for fn in sorted(os.listdir(EXAMPLES)):
+        if fn.endswith(".json"):
+            e = read_json(os.path.join(EXAMPLES, fn))
+            if e:
+                e["updated"] = time.time()
+                write_json(os.path.join(EXP_DIR, e["id"] + ".json"), e)
+
+
+# ====================================================================== the worker (runs one job at a time)
+JOBS = {}          # id -> state dict
+JOB_Q = queue.Queue()
+BEN = {"obj": None, "state": "not loaded", "error": ""}
+LOCK = threading.Lock()
+
+
+def get_ben(run):
+    s = load_settings()
+    folder = E.find_ben_folder(s.get("ben_folder"), HERE)
+    if not folder:
+        raise E.ParLabError("I can't find Ben. Open Settings (top right) and type the folder where you put Ben "
+                            "- the one containing 'src' and 'models', e.g. D:\\ben. Experiments of the type "
+                            "'What can we make?' don't need Ben.")
+    key = (folder, run.get("mode", "nn"), int(run.get("samples", 100)), int(run.get("threads", 1)),
+           bool(run.get("bba", False)))
+    if BEN["obj"] is not None and BEN["obj"].key == key:
+        return BEN["obj"]
+    BEN["state"] = "loading"
+    try:
+        BEN["obj"] = None
+        BEN["obj"] = E.Ben(*key)          # Ben works from inside its own src folder; all our paths are absolute
+        BEN["state"], BEN["error"] = "ready", ""
+    except Exception as e:
+        BEN["state"], BEN["error"] = "error", str(e)
+        raise
+    return BEN["obj"]
+
+
+def worker():
+    while True:
+        jid = JOB_Q.get()
+        job = JOBS.get(jid)
+        if not job or job["status"] == "stopped":
+            continue
+        exp = job["exp"]
+        job["status"] = "running"
+        job["started"] = time.time()
+        result = {"id": jid, "exp_id": exp["id"], "name": job["name"], "exp_name": exp["name"], "kind": exp.get("kind"),
+                  "experiment": exp, "started": job["started"], "app_version": VERSION, "runs": []}
+        try:
+            if not ENDPLAY_OK:
+                raise E.ParLabError("The double dummy solver (endplay) isn't installed. In a command prompt run: "
+                                    "py -3.12 -m pip install endplay")
+            plans = E.validate(exp)
+            ben = None
+            if exp.get("kind") != "dd":
+                job["phase"] = "Waking Ben up (first run takes 10-60 seconds)..."
+                ben = get_ben(exp.get("run", {}))
+            seed = int(exp.get("run", {}).get("seed", 1))
+            n = int(exp.get("run", {}).get("deals", 200))
+            for i, pl in enumerate(plans):
+                if job["stop"]:
+                    break
+                job["phase"] = f"{pl.label} ({i + 1} of {len(plans)})"
+                job["current"] = {"index": i, "label": pl.label, "done": 0, "of": n}
+
+                def prog(done, info, i=i):
+                    job["current"] = {"index": i, "label": pl.label, "done": done, "of": n, **info}
+                    job["done_total"] = i * n + done
+
+                rng = random.Random(seed * 1000 + i)
+                r = E.run_plan(pl, exp, ben, rng, prog, lambda: job["stop"])
+                result["runs"].append(r)
+                job["done_total"] = (i + 1) * n if not job["stop"] else job.get("done_total", 0)
+            job["status"] = "stopped" if job["stop"] else "done"
+        except E.ParLabError as e:
+            job["status"], job["error"] = "error", str(e)
+        except Exception as e:
+            job["status"], job["error"] = "error", f"Something went wrong: {e}"
+            job["trace"] = traceback.format_exc()
+            print(job["trace"], flush=True)
+        result["finished"] = time.time()
+        result["status"] = job["status"]
+        result["error"] = job.get("error", "")
+        if any(r["deals"] for r in result["runs"]):
+            write_json(os.path.join(RUN_DIR, jid + ".json"), result)
+            meta = {k: result[k] for k in ("id", "exp_id", "name", "exp_name", "kind", "started", "finished", "status")}
+            meta["deals"] = sum(len(r["deals"]) for r in result["runs"])
+            meta["runs"] = [r["label"] for r in result["runs"]]
+            meta["summary"] = quick_summary(result)
+            write_json(os.path.join(RUN_DIR, jid + ".meta.json"), meta)
+            job["saved"] = True
+        job["finished"] = time.time()
+
+
+def quick_summary(result):
+    """One line for lists: first run, first comparison."""
+    try:
+        r = result["runs"][0]
+        if result.get("kind") == "dd":
+            g = sum(1 for d in r["deals"] if d["we"] in ("game", "slam")) / len(r["deals"])
+            return f"We can make game on {100 * g:.0f}% of deals"
+        a, b = r["lines"][0], r["lines"][1]
+        xs = [E.imp(d["lines"][b]["us"] - d["lines"][a]["us"]) for d in r["deals"]]
+        m = sum(xs) / len(xs)
+        return f"{E.call_text(b)} vs {E.call_text(a)}: {m:+.2f} IMPs/board"
+    except Exception:
+        return ""
+
+
+def job_public(job):
+    return {k: job.get(k) for k in ("id", "name", "exp_id", "exp_name", "status", "phase", "current", "done_total",
+                                    "total", "error", "queued", "started", "finished", "saved")}
+
+
+# ====================================================================== HTTP
+MIME = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
+        ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon", ".json": "application/json"}
+
+
+class H(BaseHTTPRequestHandler):
+    server_version = "ParLab"
+
+    def log_message(self, fmt, *args):
+        pass
+
+    # ---- helpers
+    def send_json(self, obj, code=200):
+        b = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(b)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(b)
+
+    def body(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        if n > 50_000_000:
+            raise E.ParLabError("Request too large.")
+        raw = self.rfile.read(n) if n else b"{}"
+        return json.loads(raw.decode("utf-8") or "{}")
+
+    def local_only(self):
+        host = (self.headers.get("Host") or "").split(":")[0]
+        if host not in ("localhost", "127.0.0.1", "[::1]"):
+            self.send_json({"error": "The ParLab only answers on localhost."}, 403)
+            return False
+        return True
+
+    # ---- routing
+    def do_GET(self):
+        if not self.local_only():
+            return
+        u = urlparse(self.path)
+        p = u.path
+        q = parse_qs(u.query)
+        try:
+            if p.startswith("/api/"):
+                return self.api_get(p[5:], q)
+            if p in ("/", ""):
+                p = "/index.html"
+            path = os.path.normpath(os.path.join(WEB, p.lstrip("/")))
+            if not path.startswith(WEB) or not os.path.isfile(path):
+                path = os.path.join(WEB, "index.html")
+            with open(path, "rb") as f:
+                b = f.read()
+            self.send_response(200)
+            self.send_header("Content-Type", MIME.get(os.path.splitext(path)[1], "application/octet-stream"))
+            self.send_header("Content-Length", str(len(b)))
+            self.send_header("Cache-Control", "no-cache")
+            self.end_headers()
+            self.wfile.write(b)
+        except E.ParLabError as e:
+            self.send_json({"error": str(e)}, 400)
+        except Exception as e:
+            traceback.print_exc()
+            self.send_json({"error": f"Server error: {e}"}, 500)
+
+    def do_POST(self):
+        if not self.local_only():
+            return
+        try:
+            return self.api_post(urlparse(self.path).path[5:], self.body())
+        except E.ParLabError as e:
+            self.send_json({"error": str(e)}, 400)
+        except Exception as e:
+            traceback.print_exc()
+            self.send_json({"error": f"Server error: {e}"}, 500)
+
+    def do_DELETE(self):
+        if not self.local_only():
+            return
+        try:
+            p = urlparse(self.path).path[5:]
+            parts = p.strip("/").split("/")
+            if parts[0] == "experiments" and len(parts) == 2:
+                os.remove(os.path.join(EXP_DIR, safe_id(parts[1]) + ".json"))
+                return self.send_json({"ok": True})
+            if parts[0] == "runs" and len(parts) == 2:
+                rid = safe_id(parts[1])
+                for ext in (".json", ".meta.json"):
+                    try:
+                        os.remove(os.path.join(RUN_DIR, rid + ext))
+                    except FileNotFoundError:
+                        pass
+                return self.send_json({"ok": True})
+            self.send_json({"error": "Unknown request"}, 404)
+        except FileNotFoundError:
+            self.send_json({"ok": True})
+        except E.ParLabError as e:
+            self.send_json({"error": str(e)}, 400)
+
+    def api_get(self, p, q):
+        parts = p.strip("/").split("/")
+        if parts[0] == "status":
+            s = load_settings()
+            folder = E.find_ben_folder(s.get("ben_folder"), HERE)
+            busy = [job_public(j) for j in JOBS.values() if j["status"] in ("queued", "running")]
+            return self.send_json({"version": VERSION, "endplay": ENDPLAY_OK, "endplay_error": ENDPLAY_ERR,
+                                   "ben_folder": folder, "ben_state": BEN["state"], "ben_error": BEN["error"],
+                                   "busy": busy, "python": platform.python_version()})
+        if parts[0] == "settings":
+            return self.send_json(load_settings())
+        if parts[0] == "patterns":
+            return self.send_json({"patterns": E.PATTERNS, "rule_names": E.RULE_NAMES,
+                                   "default_passed": E.DEFAULT_PASSED})
+        if parts[0] == "experiments":
+            if len(parts) == 1:
+                return self.send_json(list_experiments())
+            e = read_json(os.path.join(EXP_DIR, safe_id(parts[1]) + ".json"))
+            return self.send_json(e if e else {"error": "Not found"}, 200 if e else 404)
+        if parts[0] == "runs":
+            if len(parts) == 1:
+                return self.send_json(list_runs(q.get("exp", [None])[0]))
+            r = read_json(os.path.join(RUN_DIR, safe_id(parts[1]) + ".json"))
+            return self.send_json(r if r else {"error": "Not found"}, 200 if r else 404)
+        if parts[0] == "jobs":
+            if len(parts) == 1:
+                return self.send_json([job_public(j) for j in sorted(JOBS.values(), key=lambda j: -j["queued"])])
+            j = JOBS.get(parts[1])
+            return self.send_json(job_public(j) if j else {"error": "Not found"}, 200 if j else 404)
+        self.send_json({"error": "Unknown request"}, 404)
+
+    def api_post(self, p, b):
+        parts = p.strip("/").split("/")
+        if parts[0] == "settings":
+            s = load_settings()
+            for k in ("ben_folder", "your_name", "feedback_email", "github_repo"):
+                if k in b:
+                    s[k] = str(b[k]).strip()
+            write_json(SETTINGS, s)
+            folder = E.find_ben_folder(s.get("ben_folder"), HERE)
+            return self.send_json({"ok": True, "ben_folder": folder, "settings": s})
+        if parts[0] == "experiments":
+            e = self.save_experiment(b)
+            return self.send_json(e)
+        if parts[0] == "check":
+            return self.send_json(E.example_deals(b, n=int(b.get("_n", 6))))
+        if parts[0] == "validate":
+            plans = E.validate(b)
+            return self.send_json({"ok": True, "plans": [pl.label for pl in plans]})
+        if parts[0] == "run":
+            e = self.save_experiment(b)
+            plans = E.validate(e)
+            if e.get("kind") != "dd" and not E.find_ben_folder(load_settings().get("ben_folder"), HERE):
+                raise E.ParLabError("I can't find Ben, so I can't run a bidding experiment. Open Settings and tell "
+                                    "me where Ben is (the folder with 'src' and 'models' in it).")
+            jid = f"{e['id']}--{time.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:4]}"
+            label = str(b.get("_run_name") or "").strip() or time.strftime("Run %d %b %H:%M")
+            n = int(e.get("run", {}).get("deals", 200))
+            JOBS[jid] = {"id": jid, "name": label, "exp_id": e["id"], "exp_name": e["name"], "exp": e,
+                         "status": "queued", "stop": False, "queued": time.time(), "done_total": 0,
+                         "total": n * len(plans), "phase": "Waiting in the queue"}
+            JOB_Q.put(jid)
+            return self.send_json(job_public(JOBS[jid]))
+        if parts[0] == "jobs" and len(parts) == 3 and parts[2] == "stop":
+            j = JOBS.get(parts[1])
+            if j:
+                j["stop"] = True
+                if j["status"] == "queued":
+                    j["status"] = "stopped"
+            return self.send_json({"ok": True})
+        if parts[0] == "runs" and len(parts) == 3 and parts[2] == "rename":
+            rid = safe_id(parts[1])
+            mp = os.path.join(RUN_DIR, rid + ".meta.json")
+            m = read_json(mp)
+            if m:
+                m["name"] = str(b.get("name", m["name"]))[:120]
+                m["note"] = str(b.get("note", m.get("note", "")))[:2000]
+                write_json(mp, m)
+            return self.send_json({"ok": True})
+        if parts[0] == "feedback":
+            fb = {"when": time.strftime("%Y-%m-%d %H:%M"), "app_version": VERSION, **b}
+            fn = os.path.join(FB_DIR, time.strftime("%Y%m%d-%H%M%S") + ".json")
+            write_json(fn, fb)
+            return self.send_json({"ok": True, "saved_to": fn})
+        if parts[0] == "import":
+            e = b.get("experiment") or b
+            e.pop("id", None)
+            return self.send_json(self.save_experiment(e))
+        self.send_json({"error": "Unknown request"}, 404)
+
+    def save_experiment(self, b):
+        e = {k: v for k, v in b.items() if not k.startswith("_")}
+        if not str(e.get("name", "")).strip():
+            raise E.ParLabError("Give the experiment a name first.")
+        if not e.get("id"):
+            base = slugify(e["name"])
+            eid, k = base, 2
+            while os.path.exists(os.path.join(EXP_DIR, eid + ".json")):
+                eid, k = f"{base}-{k}", k + 1
+            e["id"] = eid
+            e["created"] = time.time()
+        safe_id(e["id"])
+        e["updated"] = time.time()
+        write_json(os.path.join(EXP_DIR, e["id"] + ".json"), e)
+        return e
+
+
+def main():
+    seed_examples()
+    threading.Thread(target=worker, daemon=True).start()
+    port = int(os.environ.get("PARLAB_PORT", "8765"))
+    srv = None
+    for p in range(port, port + 20):
+        try:
+            srv = ThreadingHTTPServer(("127.0.0.1", p), H)
+            port = p
+            break
+        except OSError:
+            continue
+    if srv is None:
+        sys.exit("Couldn't find a free port to start The ParLab.")
+    url = f"http://localhost:{port}"
+    print("=" * 60)
+    print(f"  The ParLab {VERSION} is running at  {url}")
+    print("  Your browser should open by itself. If not, copy the address into it.")
+    print("  Keep this window open while you use it. Close it (or press Ctrl+C) to stop.")
+    print("=" * 60, flush=True)
+    if not ENDPLAY_OK:
+        print("\n  NOTE: endplay isn't installed - run:  py -3.12 -m pip install endplay\n", flush=True)
+    if "--no-browser" not in sys.argv:
+        threading.Timer(1.0, lambda: webbrowser.open(url)).start()
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        print("Stopped.")
+
+
+if __name__ == "__main__":
+    main()
