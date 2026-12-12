@@ -1,0 +1,63 @@
+{
+ "notes": "How often is game on? Is 4♠ or 3NT the better game?",
+ "tags": "example",
+ "ben_choice": true,
+ "ben_check": false,
+ "sweep": {
+  "positions": [],
+  "vuls": []
+ },
+ "passed": {
+  "hcp": "0-11",
+  "rule": "not (LONGEST >= 6 and HCP >= 5)"
+ },
+ "contracts": [
+  "2S by us",
+  "4S by us",
+  "3NT by us"
+ ],
+ "run": {
+  "deals": 500,
+  "seed": 1,
+  "mode": "nn",
+  "samples": 100,
+  "threads": 1
+ },
+ "id": "example-1nt-and-five-spades",
+ "name": "Example: partner opens 1NT, I have 8 HCP and five spades",
+ "kind": "dd",
+ "position": 1,
+ "vul": "none",
+ "auction": [],
+ "calls": [],
+ "players": {
+  "me": {
+   "use_fixed": false,
+   "fixed": "",
+   "cond": {
+    "hcp": "8",
+    "spades": "5",
+    "longest": "5",
+    "rule": "SECOND <= 3"
+   }
+  },
+  "partner": {
+   "use_fixed": false,
+   "fixed": "",
+   "cond": {
+    "hcp": "15-17",
+    "balanced": "yes"
+   }
+  },
+  "lho": {
+   "use_fixed": false,
+   "fixed": "",
+   "cond": {}
+  },
+  "rho": {
+   "use_fixed": false,
+   "fixed": "",
+   "cond": {}
+  }
+ }
+}

@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The ParLab</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@400;500;700;800&family=Caveat:wght@600;700&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <a href="#/" class="brand" aria-label="The ParLab home">
+    <svg width="40" height="40" viewBox="0 0 44 44" aria-hidden="true"><path d="M22 4C30 14 40 18 40 27a9 9 0 0 1-16 5.5c.5 3 1.5 5 4 7.5H16c2.5-2.5 3.5-4.5 4-7.5A9 9 0 0 1 4 27c0-9 10-13 18-23Z" fill="#1B1030"/><circle cx="16" cy="25" r="5" fill="#FFD23F" stroke="#FF4D8D" stroke-width="2"/><circle cx="28" cy="25" r="5" fill="#FFD23F" stroke="#FF4D8D" stroke-width="2"/><circle cx="17" cy="26" r="1.8" fill="#1B1030"/><circle cx="27" cy="26" r="1.8" fill="#1B1030"/></svg>
+    <span>The ParLab</span>
+  </a>
+  <nav>
+    <a href="#/">Lab</a>
+    <a href="#/runs">Results</a>
+    <a href="#/help">How it works</a>
+    <a href="#/settings">Settings</a>
+    <button id="fbbtn" class="fb-nav" type="button">Feedback</button>
+    <span id="benpill" class="pill" title="Ben status">…</span>
+  </nav>
+</header>
+<div id="jobbar"></div>
+<main id="app"><p class="loading">Loading…</p></main>
+<div id="modal" class="modal" hidden><div class="modal-box" role="dialog" aria-modal="true"><button class="modal-x" type="button" aria-label="Close">&times;</button><div id="modal-body"></div></div></div>
+<div id="toast" class="toast" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>

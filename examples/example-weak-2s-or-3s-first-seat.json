@@ -1,0 +1,55 @@
+{
+ "notes": "Does the extra preemption of 3♠ gain more than it costs when partner has the good hand?",
+ "tags": "example",
+ "ben_choice": true,
+ "ben_check": true,
+ "sweep": {
+  "positions": [],
+  "vuls": []
+ },
+ "passed": {
+  "hcp": "0-11",
+  "rule": "not (LONGEST >= 6 and HCP >= 5)"
+ },
+ "contracts": [],
+ "run": {
+  "deals": 500,
+  "seed": 1,
+  "mode": "nn",
+  "samples": 100,
+  "threads": 1
+ },
+ "id": "example-weak-2s-or-3s-first-seat",
+ "name": "Example: weak 2♠ or 3♠ in 1st seat",
+ "kind": "duel",
+ "position": 1,
+ "vul": "none",
+ "auction": [],
+ "calls": [
+  "2S",
+  "3S",
+  "PASS"
+ ],
+ "players": {
+  "me": {
+   "use_fixed": true,
+   "fixed": "KQTxxxx.x.Jxx.xx",
+   "cond": {}
+  },
+  "partner": {
+   "use_fixed": false,
+   "fixed": "",
+   "cond": {}
+  },
+  "lho": {
+   "use_fixed": false,
+   "fixed": "",
+   "cond": {}
+  },
+  "rho": {
+   "use_fixed": false,
+   "fixed": "",
+   "cond": {}
+  }
+ }
+}
