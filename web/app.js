@@ -30,12 +30,50 @@ function closeModal() { $("#modal").hidden = true; $("#modal-body").innerHTML = 
 $("#modal").addEventListener("click", e => { if (e.target.id === "modal" || e.target.closest(".modal-x")) closeModal(); });
 document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("#modal").hidden) closeModal(); });
 
+// ---- (?) help bubbles: tip("text") gives a small round "?" that explains a number on hover or tap
+const tip = t => `<span class="tip" tabindex="0" role="button" aria-label="What is this?" data-tip="${esc(t)}">?</span>`;
+function showTip(el) {
+  const b = $("#tipbox"); b.innerHTML = el.dataset.tip.replace(/\*\*(.+?)\*\*/g, "<b>$1</b>"); b.hidden = false;
+  const r = el.getBoundingClientRect(), w = b.offsetWidth, h = b.offsetHeight;
+  let x = Math.min(Math.max(8, r.left + r.width / 2 - w / 2), innerWidth - w - 8), y = r.top - h - 8;
+  if (y < 8) y = r.bottom + 8;
+  b.style.left = x + "px"; b.style.top = y + "px";
+}
+const hideTip = () => { $("#tipbox").hidden = true; };
+document.addEventListener("mouseover", e => { const t = e.target.closest(".tip"); if (t) showTip(t); });
+document.addEventListener("mouseout", e => { if (e.target.closest(".tip")) hideTip(); });
+document.addEventListener("focusin", e => { const t = e.target.closest(".tip"); if (t) showTip(t); });
+document.addEventListener("focusout", e => { if (e.target.closest(".tip")) hideTip(); });
+document.addEventListener("click", e => { const t = e.target.closest(".tip"); if (t) { e.preventDefault(); e.stopPropagation(); showTip(t); } else hideTip(); }, true);
+window.addEventListener("scroll", hideTip, {passive: true});
+
+function confirmBox(msg, yes = "Yes, delete", danger = true) {
+  return new Promise(res => {
+    openModal(`<h2 style="margin:0 0 10px">Are you sure?</h2><p style="font-size:17px">${msg}</p>
+      <div class="chips" style="margin-top:16px"><button class="btn ${danger ? "go" : "dark"}" type="button" id="cb-yes">${esc(yes)}</button><button class="btn" type="button" id="cb-no">Cancel</button></div>`);
+    $("#cb-yes").onclick = () => { closeModal(); res(true); };
+    $("#cb-no").onclick = () => { closeModal(); res(false); };
+    $("#modal").addEventListener("click", function h(e) { if (e.target.id === "modal" || e.target.closest(".modal-x")) { $("#modal").removeEventListener("click", h); res(false); } });
+  });
+}
+function promptBox(title, value = "", label = "Name", ok = "Save") {
+  return new Promise(res => {
+    openModal(`<h2 style="margin:0 0 12px">${esc(title)}</h2><label class="f">${esc(label)}<input type="text" id="pb-in" value="${esc(value)}" maxlength="100"></label>
+      <div class="chips" style="margin-top:16px"><button class="btn go" type="button" id="pb-ok">${esc(ok)}</button><button class="btn" type="button" id="pb-no">Cancel</button></div>`);
+    const i = $("#pb-in"); i.focus(); i.select();
+    const done = v => { closeModal(); res(v); };
+    $("#pb-ok").onclick = () => done(i.value.trim() || null);
+    $("#pb-no").onclick = () => done(null);
+    i.onkeydown = e => { if (e.key === "Enter") done(i.value.trim() || null); };
+  });
+}
+
 function download(name, text, type = "text/plain") {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([text], {type}));
   a.download = name; document.body.appendChild(a); a.click(); a.remove();
 }
-const fileSafe = s => String(s).replace(/[^A-Za-z0-9 _-]+/g, "").trim().replace(/\s+/g, "_").slice(0, 60) || "parlab";
+const fileSafe = s => String(s).replace(/\u2660/g, "S").replace(/\u2665/g, "H").replace(/\u2666/g, "D").replace(/\u2663/g, "C").replace(/[^A-Za-z0-9 _-]+/g, "").trim().replace(/\s+/g, "_").slice(0, 60) || "parlab";
 
 // =================================================================== bridge basics
 const SUITS = "SHDC", SYM = {S: "\u2660", H: "\u2665", D: "\u2666", C: "\u2663", N: "NT"};
@@ -212,19 +250,48 @@ const KIND = {
 const S = {status: null, exp: null, dirty: false, route: "", lastHash: "", settings: {}, check: null};
 
 async function refreshStatus() {
+  const p = $("#benpill");
   try {
     S.status = await api("status");
-    const p = $("#benpill");
+    $("#ver").textContent = "v" + S.status.version.split(" ")[0];
     if (S.status.ben_state === "ready") { p.className = "pill"; p.textContent = "Ben is awake"; }
     else if (S.status.ben_state === "loading") { p.className = "pill warn"; p.textContent = "Ben is waking up"; }
-    else if (S.status.ben_state === "error") { p.className = "pill bad"; p.textContent = "Ben had a problem"; }
-    else if (S.status.ben_folder) { p.className = "pill"; p.textContent = "Ben found, asleep"; }
-    else { p.className = "pill bad"; p.textContent = "Ben not found"; }
-    p.title = S.status.ben_error || (S.status.ben_folder ? "Ben folder: " + S.status.ben_folder : "Set the Ben folder in Settings");
+    else if (S.status.ben_state === "error") { p.className = "pill bad"; p.textContent = "Ben has a problem"; }
+    else if (S.status.ben_folder) { p.className = "pill"; p.textContent = "Ben is ready"; }
+    else { p.className = "pill bad"; p.textContent = "Ben is offline"; }
     renderJobBar(S.status.busy);
   } catch (e) {
-    $("#benpill").className = "pill bad"; $("#benpill").textContent = "App not running";
+    S.status = null; p.className = "pill bad"; p.textContent = "App not running";
   }
+}
+$("#benpill").addEventListener("click", benHelp);
+async function benHelp() {
+  await refreshStatus();
+  const st = S.status;
+  if (!st) return openModal(`<h2>The ParLab isn't running</h2><div class="benhelp"><p>This page talks to a small program on your computer, and it has stopped.</p>
+    <ol><li>Open the ParLab folder (e.g. <span class="code">D:\\ParLab</span>).</li><li>Double-click <b>Start ParLab.bat</b>, or in Command Prompt type <span class="code">cd /d D:\\ParLab</span> then <span class="code">py -3.12 parlab_app.py</span></li><li>Keep that black window open while you use the site.</li></ol></div>`);
+  const head = {ready: "Ben is awake", loading: "Ben is waking up", error: "Ben has a problem"}[st.ben_state] || (st.ben_folder ? "Ben is ready" : "Ben is offline");
+  let body;
+  if (st.ben_state === "error") body = `<div class="errbox">${esc(st.ben_error)}</div><ol>
+    <li>Open Command Prompt and type: <span class="code">cd /d ${esc(st.ben_folder || "D:\\ben")}</span></li>
+    <li>Then: <span class="code">py -3.12 -m pip install -r requirements.txt</span> (takes a few minutes).</li>
+    <li>Close the ParLab window and start it again, then run your experiment.</li></ol>`;
+  else if (st.ben_folder) body = `<p>Ben was found at <span class="code">${esc(st.ben_folder)}</span>. ${st.ben_state === "ready" ? "He's loaded and bidding." : "He loads automatically the first time you run a bidding experiment (10-60 seconds), then stays awake until you close the app."}</p>`;
+  else body = `<p>Ben is the robot that bids the hands. Without him, only <b>How good are these hands?</b> works. To bring him online:</p>
+    <ol><li>Download Ben: <a href="https://github.com/lorserker/ben" target="_blank" rel="noopener">github.com/lorserker/ben</a> &rarr; green <b>Code</b> button &rarr; <b>Download ZIP</b> (over 1 GB).</li>
+      <li>Unzip it to somewhere simple, e.g. <span class="code">D:\\ben</span> (rename <span class="code">ben-main</span> to <span class="code">ben</span>). Inside you should see <span class="code">src</span> and <span class="code">models</span>.</li>
+      <li>In Command Prompt: <span class="code">cd /d D:\\ben</span> then <span class="code">py -3.12 -m pip install -r requirements.txt</span></li>
+      <li>Tell me where you put him:</li></ol>
+    <div class="row" style="gap:10px;align-items:flex-end"><label class="f" style="flex:1 1 260px">Ben folder<input type="text" id="bh-f" placeholder="D:\\ben"></label><button class="btn go" type="button" id="bh-save" style="flex:0 0 auto">Check again</button></div>
+    <p id="bh-msg" class="small"></p>`;
+  openModal(`<h2 style="margin-bottom:10px">${head}</h2><div class="benhelp">${body}</div>`);
+  const sv = $("#bh-save");
+  if (sv) sv.onclick = async () => {
+    try { const r = await api("settings", {body: {ben_folder: $("#bh-f").value}});
+      if (r.ben_folder) { closeModal(); toast("Found Ben - he's ready"); refreshStatus(); }
+      else $("#bh-msg").innerHTML = `<span class="red"><b>Not there yet.</b> That folder needs to contain <span class="code">src</span> and <span class="code">models</span>.</span>`;
+    } catch (e) { $("#bh-msg").textContent = e.message; }
+  };
 }
 function renderJobBar(busy) {
   const el = $("#jobbar");
@@ -248,7 +315,8 @@ async function route() {
     S.dirty = false;
   }
   S.lastHash = h;
-  $$("nav a").forEach(a => a.classList.toggle("on", a.getAttribute("href") === h || (h.startsWith("#/run") && a.getAttribute("href") === "#/runs")));
+  const sect = h.match(/^#\/(runs?|job)/) ? "runs" : h.startsWith("#/help") ? "help" : h.startsWith("#/about") ? "about" : h.startsWith("#/settings") ? "settings" : "lab";
+  $$("nav a[data-nav]").forEach(a => a.classList.toggle("on", a.dataset.nav === sect));
   document.body.classList.toggle("noaction", !h.match(/^#\/(new|exp)\//));
   window.scrollTo(0, 0);
   const [, page, arg] = h.split("/");
@@ -261,6 +329,7 @@ async function route() {
     if (page === "run") return await pageRun(arg);
     if (page === "help") return pageHelp(arg);
     if (page === "settings") return await pageSettings();
+    if (page === "about") return await pageAbout(arg);
     app.innerHTML = `<p>Page not found. <a href="#/">Go to the lab</a></p>`;
   } catch (e) {
     app.innerHTML = `<div class="errbox">${esc(e.message)}</div><p><a class="btn" href="#/">Back to the lab</a></p>`;
@@ -272,43 +341,31 @@ async function pageHome() {
   const [exps, settings] = await Promise.all([api("experiments"), api("settings")]);
   S.settings = settings;
   const benMissing = S.status && !S.status.ben_folder;
+  const korder = {dd: 0, duel: 1, hunt: 2};
+  const mine = exps.filter(e => !e.example), examples = exps.filter(e => e.example).sort((a, b) => korder[a.kind] - korder[b.kind] || a.name.localeCompare(b.name));
+  const tile = e => `<div class="tile">
+      <div><span class="kind ${KIND[e.kind]?.cls}">${esc(KIND[e.kind]?.short || e.kind)}</span></div>
+      <a class="ttl" href="#/exp/${esc(e.id)}">${esc(e.name.replace(/^Example:\s*/, "").replace(/^./, c => c.toUpperCase()))}</a>
+      ${e.notes ? `<div class="nt">${esc(e.notes)}</div>` : ""}
+      <div class="ft"><span class="muted">${e.runs ? `${e.runs} run${e.runs > 1 ? "s" : ""}` : "Not run yet"}</span>
+        <span class="chips" style="gap:6px"><button type="button" class="btn sm" data-export="${esc(e.id)}" title="Save this experiment as a file you can send to someone">Export</button>${e.last_run ? `<a class="btn sm" href="#/run/${esc(e.last_run.id)}">Results</a>` : `<span class="btn sm" aria-hidden="true">Open</span>`}</span></div></div>`;
   app.innerHTML = `
-  <section class="hero">
-    <h1>Deal. Bid.<br>Argue with<br>maths.</h1>
-    <div class="card tilt-r"><div class="hand">what we do here</div>
-      <p style="margin:6px 0 0">Shuffle thousands of imaginary hands that fit your situation, let Ben (a bridge-playing robot) bid them, score every result double dummy, and find out whether your hunch was brilliant or just loud.</p>
-      <p class="small" style="margin:10px 0 0"><a href="#/help">New here? Read how it works &rarr;</a></p></div>
+  <section class="hero2">
+    <h1>Deal. Bid.<br>Argue with maths.</h1>
+    <p class="sub">Thousands of deals, a robot to bid them, and an honest answer to "which call is better?"</p>
   </section>
-  ${benMissing ? `<div class="errbox" style="margin-top:24px">I can't find Ben yet, so only "How good are these hands?" will work. <a href="#/settings">Tell me where Ben is &rarr;</a></div>` : ""}
-  <section class="qcards">
-    <a class="qcard lime" style="transform:rotate(-2deg)" href="#/new/dd">
-      <div class="hand" style="color:var(--ink)">question one</div><div class="t">How good are these hands?</div>
-      <div style="margin-top:10px">Give a hand (or a description). See how often your side can make game or slam, which strain plays best, and what any contract is worth. No bidding, so no Ben needed.</div>
-      <div class="tags"><span>game chances</span><span>4&spades; or 3NT?</span><span>par</span></div>
-      <span class="go">Count the tricks &rarr;</span></a>
-    <a class="qcard pinkbg" style="transform:rotate(1.5deg) translateY(24px)" href="#/new/duel">
-      <div class="hand" style="color:#fff">question two</div><div class="t">Which call is better?</div>
-      <div style="margin-top:10px">Pick your seat, fill in the auction so far, pick two or more calls. Ben bids the rest of every deal once for each call, on identical cards.</div>
-      <div class="tags"><span>open 3&clubs; or pass?</span><span>1&spades; or 2&spades;?</span><span>X or 1NT?</span></div>
-      <span class="go">Start a duel &rarr;</span></a>
-    <a class="qcard skybg" style="transform:rotate(-1deg)" href="#/new/hunt">
-      <div class="hand" style="color:var(--ink)">question three</div><div class="t">Which hands should make a call?</div>
-      <div style="margin-top:10px">Describe a family of hands and sweep seats and vulnerabilities. Then slice the results by points, suit quality, shape, losers and more to find which hands gain.</div>
-      <div class="tags"><span>preempt by seat</span><span>by vulnerability</span><span>suit quality</span></div>
-      <span class="go">Hunt for patterns &rarr;</span></a>
+  ${benMissing ? `<div class="errbox" style="margin-top:22px">Ben is offline, so only "How good are these hands?" will run. <a href="#" id="benfix">Get Ben online &rarr;</a></div>` : ""}
+  <section class="picks">
+    <a class="pick lime" style="transform:rotate(-1.5deg)" href="#/new/dd"><span class="ico">&#9824;</span>
+      <span class="t">How good are these hands?</span><span class="d">Game and slam odds. No bidding, so it's quick.</span><span class="go">Count the tricks &rarr;</span></a>
+    <a class="pick pinkbg" style="transform:rotate(1deg)" href="#/new/duel"><span class="ico">&#9878;</span>
+      <span class="t">Which call is better?</span><span class="d">Compare two or more calls on the same deals.</span><span class="go">Start a duel &rarr;</span></a>
+    <a class="pick skybg" style="transform:rotate(-0.5deg)" href="#/new/hunt"><span class="ico">&#128269;</span>
+      <span class="t">Which hands should make a call?</span><span class="d">Sweep seats and vulnerability; find the hands that gain. The longest runs.</span><span class="go">Hunt for patterns &rarr;</span></a>
   </section>
-  <section class="row" style="margin-top:70px">
-    <div class="card shelf" style="flex:2 1 520px">
-      <div class="sec-head" style="justify-content:space-between"><div class="hand">the experiment shelf</div>
-        <span><label class="btn sm" style="cursor:pointer">Import an experiment<input type="file" accept=".json,application/json" id="importfile" hidden></label></span></div>
-      ${exps.length ? exps.map(e => `<div class="item">
-          <div><span class="kind ${KIND[e.kind]?.cls}">${esc(KIND[e.kind]?.short || e.kind)}</span><a class="name" href="#/exp/${esc(e.id)}">${esc(e.name)}</a>
-            <div class="small muted">${e.runs ? `${e.runs} run${e.runs > 1 ? "s" : ""}${e.last_run?.summary ? " \u00b7 last: " + esc(e.last_run.summary) : ""}` : "not run yet"}${e.notes ? " \u00b7 " + esc(e.notes.slice(0, 90)) : ""}</div></div>
-          <div class="chips">${e.last_run ? `<a class="btn sm" href="#/run/${esc(e.last_run.id)}">Latest results</a>` : ""}<a class="btn sm" href="#/exp/${esc(e.id)}">Open</a></div></div>`).join("")
-        : `<p class="muted">Nothing here yet. Pick a question above to start your first experiment.</p>`}
-    </div>
-    <div class="caveat tilt-l" style="flex:1 1 300px"><b>Small print, big font:</b> double dummy means everyone plays perfectly with the cards face up. Real tables are messier. Ben bids like Ben, not like your partner. Treat results as evidence, not gospel.</div>
-  </section>`;
+  <div class="shelfhead"><h2>Your experiments</h2><span class="chips" style="align-items:center"><span class="small muted">Got a .parlab.json file from someone?</span><label class="btn sm" style="cursor:pointer">Import an experiment<input type="file" accept=".json,application/json" id="importfile" hidden></label></span></div>
+  ${mine.length ? `<div class="tiles">${mine.map(tile).join("")}</div>` : `<p class="muted" style="margin:8px 0 0">None yet. Pick a question above, or open an example below.</p>`}
+  ${examples.length ? `<div class="shelfhead"><h2>Examples to try</h2><span class="hand">ready to run</span></div><div class="tiles">${examples.map(tile).join("")}</div>` : ""}`;
   $("#importfile").addEventListener("change", async ev => {
     const f = ev.target.files[0]; if (!f) return;
     try {
@@ -317,6 +374,8 @@ async function pageHome() {
       toast("Imported: " + saved.name); location.hash = "#/exp/" + saved.id;
     } catch (err) { toast("Couldn't import that file: " + err.message, 5000); }
   });
+  $("#benfix")?.addEventListener("click", ev => { ev.preventDefault(); benHelp(); });
+  $$("[data-export]").forEach(b => b.onclick = async ev => { ev.preventDefault(); ev.stopPropagation(); exportExperiment(await api("experiments/" + b.dataset.export)); });
 }
 
 // =================================================================== BUILDER
@@ -350,6 +409,8 @@ function renderBuilder() {
     </div>
     <label class="f" style="margin-top:10px">Notes (what are you trying to find out?)
       <textarea data-path="notes" placeholder="Anything you want to remember. It is saved with the experiment and shown with the results.">${esc(e.notes)}</textarea></label>
+    <div class="row" style="margin-top:10px;align-items:center;gap:10px"><div class="small muted" style="flex:1 1 300px">Share it: <b>Export</b> saves this experiment as a small file in your Downloads folder. Send it to a friend; they click <b>Import an experiment</b> on the Lab page and get exactly the same deals.</div>
+      <button type="button" class="btn sm" data-act="export" style="flex:0 0 auto">Export to a file</button></div>
     <div class="chips" style="margin-top:12px"><span class="small muted" style="align-self:center">Experiment type:</span>
       ${Object.entries(KIND).map(([kk, v]) => `<button type="button" class="chip ${kk === k ? "on" : ""}" data-act="kind" data-v="${kk}">${esc(v.name)}</button>`).join("")}</div>
   </div>
@@ -388,7 +449,7 @@ function renderBuilder() {
       <div style="flex:0 1 380px">${bidBoxHtml(e)}</div>
       <div style="flex:1 1 300px">
         <div class="f" style="font-weight:800">Comparing</div>
-        <div class="picked">${e.calls.length ? e.calls.map((c, i) => `<span class="call ${i === 0 ? "base" : ""}">${callHtml(c)}${i === 0 ? `<span class="small">&nbsp;baseline</span>` : `<button type="button" title="Make this the baseline" data-act="base" data-v="${c}">&#8679;</button>`}<button type="button" title="Remove" data-act="uncall" data-v="${c}">&times;</button></span>`).join("") : `<span class="muted">Click calls in the bid box.</span>`}</div>
+        <div class="picked">${e.calls.length ? e.calls.map((c, i) => `<span class="call ${i === 0 ? "base" : ""}">${callHtml(c)}${i === 0 ? `<span class="small">&nbsp;baseline</span>` : `<span class="small">&nbsp;tested</span><button type="button" title="Make this the baseline" data-act="base" data-v="${c}">&#8679;</button>`}<button type="button" title="Remove" data-act="uncall" data-v="${c}">&times;</button></span>`).join("") : `<span class="muted">Click calls in the bid box.</span>`}</div>
         <p class="hint">The first call is the baseline: every other call is measured against it, as if the other table in a team match made the baseline call.</p>
         <label class="chk" style="margin-top:12px"><input type="checkbox" data-path="ben_choice" ${e.ben_choice ? "checked" : ""}><span>Also let Ben choose my call<span class="sub">Adds a line where Ben bids for you too: handy to see what the robot thinks.</span></span></label>
       </div>
@@ -430,7 +491,7 @@ function renderBuilder() {
     <button type="button" class="btn go" data-act="run">Run &#9654;</button>
     <span class="spacer"></span>
     <button type="button" class="btn sm" data-act="dup">Duplicate</button>
-    <button type="button" class="btn sm" data-act="export">Export</button>
+    <button type="button" class="btn sm" data-act="export">Export to a file</button>
     ${e.id ? `<button type="button" class="btn sm" data-act="delete">Delete</button>` : ""}
     ${S.builderErr ? `<div class="err">${esc(S.builderErr)}</div>` : ""}
   </div>`;
@@ -453,23 +514,33 @@ function auctionHtml(e) {
   const lead = cols.indexOf(dealer);
   const cells = [];
   for (let i = 0; i < lead; i++) cells.push(`<td></td>`);
-  e.auction.forEach((c, i) => {
-    const prior = e.auction.slice(0, i), ok = legal(prior, c);
-    const opts = ALLCALLS.filter(x => legal(prior, x) || x === c);
-    cells.push(`<td><select data-act="aucset" data-i="${i}" class="${ok ? "" : "bad"}" aria-label="Call ${i + 1}">${opts.map(x => `<option value="${x}" ${x === c ? "selected" : ""}>${callText(x)}</option>`).join("")}</select></td>`);
-  });
+  e.auction.forEach((c, i) => cells.push(`<td>${callPicker(e.auction.slice(0, i), c, i)}</td>`));
   cells.push(`<td><span class="q">?</span></td>`);
   let rows = "";
-  for (let i = 0; i < cells.length; i += 4) rows += "<tr>" + cells.slice(i, i + 4).join("") + "</tr>";
+  for (let i = 0, r = 1; i < cells.length; i += 4, r++) rows += `<tr><td class="rnd">Round ${r}</td>` + cells.slice(i, i + 4).join("") + "</tr>";
   const bad = e.auction.some((c, i) => !legal(e.auction.slice(0, i), c));
   const over = auctionOver(e.auction);
-  return `<table class="auc"><thead><tr>${cols.map(s => `<th class="${s === 2 ? "me" : ""}">${ROLE_NAME[SEAT_ROLE[s]]}<br><span class="muted">${SEATNAME[SEATS[s]]}</span></th>`).join("")}</tr></thead><tbody>${rows}</tbody></table>
+  return `<table class="auc"><thead><tr><th></th>${cols.map(s => `<th class="${s === 2 ? "me" : ""}">${ROLE_NAME[SEAT_ROLE[s]]}${s === dealer ? '<span class="dealer-tag">D</span>' : ""}<br><span class="muted">${SEATNAME[SEATS[s]]}</span></th>`).join("")}</tr></thead><tbody>${rows}</tbody></table>
     <div class="chips" style="margin-top:10px"><button type="button" class="btn sm" data-act="round+">+ another round</button>
       ${e.auction.length >= 4 ? `<button type="button" class="btn sm" data-act="round-">&minus; remove last round</button>` : ""}
-      <button type="button" class="btn sm" data-act="aucclear">All pass</button></div>
+      <button type="button" class="btn sm" data-act="aucclear">Reset to all pass</button></div>
     ${bad ? `<div class="errbox">A call in red isn't legal after the calls before it. Change it.</div>` : ""}
     ${over ? `<div class="errbox">This auction is already over before your turn.</div>` : ""}
-    <p class="hint">Pick each player's call from the dropdowns. "+ another round" adds a full round (including your own earlier call) for longer auctions. When a player makes a call, their description below is filled in with a typical meaning, which you can edit.</p>`;
+    <p class="hint">The auction reads left to right, round by round, starting with the dealer (D). For each call, pick the level (or Pass / X / XX) in the first box and the suit in the second. When a player makes a call, their description below fills in with a typical meaning, which you can edit.</p>`;
+}
+function callPicker(prior, c, i) {
+  /* Two boxes: [Pass | X | XX | 1..7] and, for a bid, [club diamond heart spade NT]. */
+  const isBid = /^[1-7]/.test(c);
+  const ok = legal(prior, c);
+  const lvOpts = ["PASS", "X", "XX"].filter(x => legal(prior, x) || x === c).map(x => [x, x === "PASS" ? "Pass" : x]);
+  for (let l = 1; l <= 7; l++) if ("CDHSN".split("").some(st => legal(prior, l + st)) || (isBid && c[0] === String(l))) lvOpts.push([String(l), String(l)]);
+  const cur = isBid ? c[0] : c;
+  let h = `<span class="callpick"><select class="lv ${ok ? "" : "bad"}" data-act="auclvl" data-i="${i}" aria-label="Call ${i + 1}: level">${lvOpts.map(([v, t]) => `<option value="${v}" ${v === cur ? "selected" : ""}>${t}</option>`).join("")}</select>`;
+  if (isBid) {
+    const sts = "CDHSN".split("").filter(st => legal(prior, c[0] + st) || c[1] === st);
+    h += `<select class="st ${ok ? "" : "bad"}" data-act="aucstr" data-i="${i}" aria-label="Call ${i + 1}: suit">${sts.map(st => `<option value="${st}" ${st === c[1] ? "selected" : ""}>${st === "N" ? "NT" : SYM[st]}</option>`).join("")}</select>`;
+  }
+  return h + "</span>";
 }
 
 function bidBoxHtml(e) {
@@ -557,8 +628,15 @@ app.addEventListener("input", ev => {
 });
 app.addEventListener("change", ev => {
   const t = ev.target; if (!S.exp || !location.hash.match(/^#\/(new|exp)/)) return;
-  if (t.dataset.act === "aucset") {
-    const i = +t.dataset.i; S.exp.auction[i] = t.value; S.dirty = true;
+  if (t.dataset.act === "auclvl" || t.dataset.act === "aucstr") {
+    const i = +t.dataset.i, prior = S.exp.auction.slice(0, i), cur = S.exp.auction[i];
+    let v;
+    if (t.dataset.act === "aucstr") v = cur[0] + t.value;
+    else if (/^[1-7]$/.test(t.value)) {
+      const keep = /^[1-7]/.test(cur) ? cur[1] : null;
+      v = keep && legal(prior, t.value + keep) ? t.value + keep : t.value + ("CDHSN".split("").find(st => legal(prior, t.value + st)) || "C");
+    } else v = t.value;
+    S.exp.auction[i] = v; S.dirty = true;
     const seat = (dealerFor(S.exp.position) + i) % 4, role = SEAT_ROLE[seat];
     const first = playerCalls(S.exp, role)[0];
     const pl = S.exp.players[role];
@@ -605,10 +683,10 @@ app.addEventListener("click", async ev => {
     case "save": return saveExp();
     case "check": return doCheck();
     case "run": return doRun();
-    case "dup": { const c = clone(e); delete c.id; c.name = (c.name || "Experiment") + " (copy)"; history.pushState(null, "", "#/new/" + c.kind); S.lastHash = location.hash; pageBuilder(c); S.dirty = true; toast("Copied - change what you like, then Save"); return; }
-    case "export": download(fileSafe(e.name || "experiment") + ".parlab.json", JSON.stringify(Object.assign({}, e, {id: undefined}), null, 2), "application/json"); return;
+    case "dup": { const c = clone(e); delete c.id; delete c.example; c.name = (c.name || "Experiment").replace(/^Example:\s*/, "") + " (copy)"; history.pushState(null, "", "#/new/" + c.kind); S.lastHash = location.hash; pageBuilder(c); S.dirty = true; toast("Copied - change what you like, then Save"); return; }
+    case "export": exportExperiment(e); return;
     case "delete":
-      if (!confirm(`Delete the experiment "${e.name}"? Its saved results stay in the Results page.`)) return;
+      if (!await confirmBox(`Delete the experiment <b>${esc(e.name)}</b>? Its saved results stay on the Results page.`)) return;
       await api("experiments/" + e.id, {method: "DELETE"}); S.dirty = false; location.hash = "#/"; return;
   }
 });
@@ -622,6 +700,11 @@ function applyPassSuggestions(e) {
   });
 }
 
+function exportExperiment(e) {
+  const c = Object.assign({}, e); delete c.id; delete c.example; delete c.created; delete c.updated;
+  download(fileSafe(c.name || "experiment") + ".parlab.json", JSON.stringify(c, null, 2), "application/json");
+  toast("Saved to your Downloads folder as a .parlab.json file", 4000);
+}
 function builderError(msg) { S.builderErr = msg; renderBuilder(); if (msg) toast(msg.length > 90 ? "Problem - see the message at the bottom" : msg, 4000); }
 async function saveExp(quiet) {
   const e = S.exp;
@@ -717,13 +800,48 @@ async function pageJob(id) {
 
 // =================================================================== RESULTS LIST
 async function pageRuns() {
-  const runs = await api("runs");
-  const groups = {};
-  for (const r of runs) (groups[r.exp_id] = groups[r.exp_id] || {name: r.exp_name, kind: r.kind, runs: []}).runs.push(r);
+  const [runs, folders] = await Promise.all([api("runs"), api("folders")]);
+  S.runsView = S.runsView || {folder: "all", q: ""};
+  const V = S.runsView;
+  if (V.folder !== "all" && V.folder !== "none" && !folders.find(f => f.id === V.folder)) V.folder = "all";
+  const count = id => runs.filter(r => id === "all" ? true : id === "none" ? !r.folder : r.folder === id).length;
+  const shown = runs.filter(r => (V.folder === "all" || (V.folder === "none" ? !r.folder : r.folder === V.folder))
+    && (!V.q || (r.name + " " + r.exp_name + " " + (r.note || "")).toLowerCase().includes(V.q.toLowerCase())));
+  const cur = folders.find(f => f.id === V.folder);
+  const fOpts = r => `<option value="">No folder</option>` + folders.map(f => `<option value="${esc(f.id)}" ${f.id === r.folder ? "selected" : ""}>${esc(f.name)}</option>`).join("");
   app.innerHTML = `<div class="sec-head" style="margin-top:16px"><h1 style="font-size:56px">Results</h1></div>
-    ${runs.length ? Object.entries(groups).map(([id, g]) => `<div class="card shelf" style="margin-top:20px">
-      <div class="sec-head"><span class="kind ${KIND[g.kind]?.cls}">${esc(KIND[g.kind]?.short || "")}</span><h3>${esc(g.name)}</h3><a class="btn sm" href="#/exp/${esc(id)}">Open experiment</a></div>
-      ${g.runs.map(runItemHtml).join("")}</div>`).join("") : `<p>No results yet. <a href="#/">Start an experiment.</a></p>`}`;
+  <div class="runlayout">
+    <aside class="folders">
+      <button type="button" class="fold ${V.folder === "all" ? "on" : ""}" data-fold="all">All runs <span class="n">${count("all")}</span></button>
+      ${folders.map(f => `<button type="button" class="fold ${V.folder === f.id ? "on" : ""}" data-fold="${esc(f.id)}">&#128193; ${esc(f.name)} <span class="n">${count(f.id)}</span></button>`).join("")}
+      <button type="button" class="fold ${V.folder === "none" ? "on" : ""}" data-fold="none">Not in a folder <span class="n">${count("none")}</span></button>
+      <button type="button" class="btn sm" id="newfold" style="margin-top:6px">+ New folder</button>
+      <p class="hint">Folders are for grouping runs under broad titles, e.g. "Preempts" or "Club night questions". A run can be in one folder.</p>
+    </aside>
+    <div class="card">
+      <div class="row" style="align-items:center;gap:10px">
+        <h2 style="flex:1 1 240px">${V.folder === "all" ? "All runs" : V.folder === "none" ? "Runs not in a folder" : "&#128193; " + esc(cur.name)}</h2>
+        ${cur ? `<span class="chips" style="flex:0 0 auto"><button type="button" class="btn sm" id="renfold">Rename folder</button><button type="button" class="btn sm" id="delfold">Delete folder</button></span>` : ""}
+        <input type="text" id="runq" placeholder="Search runs" value="${esc(V.q)}" style="flex:0 1 220px">
+      </div>
+      ${shown.length ? shown.map(r => `<div class="runrow">
+          <div><a class="nm" href="#/run/${esc(r.id)}">${esc(r.name)}</a> <span class="kind ${KIND[r.kind]?.cls}" style="margin-left:6px">${esc(KIND[r.kind]?.short || "")}</span>
+            <div class="small"><a href="#/exp/${esc(r.exp_id)}">${esc(r.exp_name)}</a> · <span class="muted">${new Date(r.started * 1000).toLocaleString()} · ${r.deals.toLocaleString()} deals${r.runs.length > 1 ? ` · ${r.runs.length} combinations` : ""}${r.status !== "done" ? ` · ${esc(r.status)}` : ""}</span></div>
+            ${r.summary ? `<div class="small">${esc(r.summary)}</div>` : ""}${r.note ? `<div class="small muted"><i>${esc(r.note)}</i></div>` : ""}</div>
+          <div class="act"><a class="btn sm" href="#/run/${esc(r.id)}">Open</a><button type="button" class="btn sm" data-ren="${esc(r.id)}">Rename</button>
+            <select data-move="${esc(r.id)}" aria-label="Folder">${fOpts(r)}</select><button type="button" class="btn sm" data-del="${esc(r.id)}">Delete</button></div></div>`).join("")
+        : `<p class="muted">${runs.length ? "Nothing here yet. Move runs into this folder with the folder box next to each run." : `No results yet. <a href="#/">Start an experiment.</a>`}</p>`}
+    </div>
+  </div>`;
+  const find = id => runs.find(r => r.id === id);
+  $$("[data-fold]").forEach(b => b.onclick = () => { V.folder = b.dataset.fold; pageRuns(); });
+  $("#newfold").onclick = async () => { const n = await promptBox("New folder", "", "Folder name", "Create"); if (!n) return; const f = await api("folders", {body: {name: n}}); V.folder = f.id; toast("Folder created"); pageRuns(); };
+  if ($("#renfold")) $("#renfold").onclick = async () => { const n = await promptBox("Rename folder", cur.name, "Folder name"); if (!n) return; await api(`folders/${cur.id}/rename`, {body: {name: n}}); pageRuns(); };
+  if ($("#delfold")) $("#delfold").onclick = async () => { if (!await confirmBox(`Delete the folder <b>${esc(cur.name)}</b>? The runs inside are kept; they just won't be in a folder any more.`, "Yes, delete the folder")) return; await api("folders/" + cur.id, {method: "DELETE"}); V.folder = "all"; toast("Folder deleted"); pageRuns(); };
+  $$("[data-ren]").forEach(b => b.onclick = async () => { const r = find(b.dataset.ren); const n = await promptBox("Rename this run", r.name, "Run name"); if (!n) return; await api(`runs/${r.id}/rename`, {body: {name: n}}); toast("Renamed"); pageRuns(); });
+  $$("[data-move]").forEach(sel => sel.onchange = async () => { await api(`runs/${sel.dataset.move}/rename`, {body: {folder: sel.value}}); toast(sel.value ? "Moved" : "Removed from folder"); pageRuns(); });
+  $$("[data-del]").forEach(b => b.onclick = async () => { const r = find(b.dataset.del); if (!await confirmBox(`Delete the run <b>${esc(r.name)}</b> (${esc(r.exp_name)}) and all its results? This can't be undone.`)) return; await api("runs/" + r.id, {method: "DELETE"}); toast("Run deleted"); pageRuns(); });
+  const q = $("#runq"); q.oninput = () => { V.q = q.value; clearTimeout(q._t); q._t = setTimeout(() => { pageRuns().then(() => { const n = $("#runq"); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }); }, 250); };
 }
 
 // =================================================================== RESULTS VIEW
@@ -732,6 +850,8 @@ async function pageRun(id) {
   app.innerHTML = `<p class="loading">Loading results\u2026</p>`;
   const data = await api("runs/" + id);
   const metas = await api("runs?exp=" + encodeURIComponent(data.exp_id)).catch(() => []);
+  R.folders = await api("folders").catch(() => []);
+  R.swap = false; R.open = {}; R.opened = {};
   data.runs.forEach(r => r.deals.forEach(d => { d._pos = r.position; d._vul = r.vul; d._dealer = r.dealer; d._k = r.before.length; }));
   if (data.runs.length > 1) {
     const r0 = data.runs[0];
@@ -744,32 +864,81 @@ async function pageRun(id) {
 }
 function curRun() { return R.ri < 0 ? R.pooled : R.data.runs[R.ri]; }
 function lineDiff(run, a, b, d, imps = true) { const x = d.lines[b].us - d.lines[a].us; return imps ? imp(x) : x; }
-function pairOf(run) { const a = run.lines[0], b = run.lines[Math.min(R.pair, run.lines.length - 1)]; return [a, b]; }
+function pairOf(run) {
+  const a = run.lines[0], b = run.lines[Math.min(R.pair, run.lines.length - 1)];
+  return R.swap ? [b, a] : [a, b];
+}
+const lineName = L => L === "BEN" ? "Ben’s choice" : callText(L);
+const lineHtml = L => L === "BEN" ? "Ben’s choice" : callHtml(L);
+
+// ---- the (?) texts for the results pages
+const TIP = {
+  imps: "**IMPs per board.** On every deal, your side's score after the tested call is compared with its score after the baseline call (same cards). The difference is converted to IMPs, the team-match scale, and averaged. Positive = the tested call did better.",
+  range: "**95% range.** How precise the average is. Run the experiment again with fresh deals and the average would land in this range 95% of the time. If the range includes 0 we can't yet say which call is better; four times as many deals roughly halves the range.",
+  points: "**Points per board.** The same comparison in raw points, without converting to IMPs, so big swings (a missed slam, a large penalty) count in full.",
+  winloss: "**Better / worse.** The share of deals where the tested call won IMPs against the baseline, and where it lost IMPs. The rest scored the same.",
+  mp: "**Matchpoints.** Your score in a pairs event where the only other table made the baseline call: win = 100%, tie = 50%, loss = 0%, averaged over all deals.",
+  ben: "**Ben's choice.** On the same deals Ben was also allowed to choose your call. This shows how often he picked each one: a guide to what the robot considers normal.",
+  avg: "**Average score.** Your side's score after each call, averaged over all deals. Positive: we scored; negative: they did. Every contract is scored double dummy at this run's vulnerability.",
+  webid: "**We bid and make game.** Of the deals where your side can make a game (double dummy), how often the auction after this call ended in a game by your side that made.",
+  theyplay: "**They play it.** Of the deals where your side can make a game, how often the opponents ended up declaring instead, e.g. because a preempt or a fight for the part score took the hand away.",
+  theybid: "**They bid and make game.** Of the deals where the opponents can make a game, how often they bid it and made it after this call.",
+  par: "**Par.** The result if both sides bid perfectly with all cards visible: the best your side can achieve against the best defence of the auction. A yardstick, not a target.",
+  where: "**Where the difference comes from.** The deals are split by which side can make a game (3NT, 4♥/4♠, 5♣/5♦ or more) with perfect play. Each row's contribution = its share of the deals × its average IMP swing, so the rows add up to the total.",
+  slice: "**Slice the deals.** Groups the deals by the feature you choose and shows the gain from the tested call in each group. This is how you find which hands, seats or partner holdings make a call worth it. Small groups are unreliable: look at the 95% range.",
+  dd: "**Double dummy tricks.** How many tricks each player would take as declarer in each strain with all four hands visible and perfect play by everyone. Computed by the DDS solver (via endplay).",
+  tries: "**Random deals tried.** The ParLab deals completely random hands and throws away any that don't fit your descriptions. This is the average number dealt for each one kept: it shows how rare your conditions are.",
+  benrej: "**Ben's check.** Deals that fitted your descriptions but where Ben, holding those cards, would have made different earlier calls from the auction you entered. They were thrown away.",
+  matrix: "**Side by side.** One square per seat and vulnerability. The number is the gain from the tested call over the baseline, in IMPs per board, with the 95% range underneath. Green: tested call better. Pink: baseline better. Pale: too close to call.",
+  ddgame: "**We can make a game.** Share of deals where your side (you or partner as declarer) can make at least one game contract with perfect play, from the double dummy table. It ignores the bidding.",
+  ddslam: "**We can make a slam.** Share of deals where your side can take 12 or more tricks in some strain, double dummy.",
+  ddthey: "**They can make a game.** The same for the opponents: useful for judging how often they would outbid you.",
+  ddpar: "**Average par.** Par is the score with perfect bidding and play by both sides (including sacrifices). This is its average, from your side's point of view.",
+  strain: "**Strain by strain.** For each strain, the tricks taken by the better declarer of you and partner, with all cards visible. 'Game makes' uses 9 tricks in NT, 10 in a major, 11 in a minor.",
+  contracts: "**Your contracts.** For each contract you listed: how often it makes double dummy, and its average score for your side at this run's vulnerability (negative = it costs you).",
+};
 
 function renderRun() {
   const D = R.data, run = curRun(), exp = D.experiment, kind = D.kind;
   const started = new Date(D.started * 1000);
   const multi = D.runs.length > 1;
   app.innerHTML = `
-  <div class="noprint" style="margin-top:12px"><a class="btn sm" href="#/exp/${esc(D.exp_id)}">&larr; Back to the experiment</a></div>
+  <div class="noprint" style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap"><a class="btn sm" href="#/runs">&larr; All results</a><a class="btn sm" href="#/exp/${esc(D.exp_id)}">Open the experiment</a></div>
   <div class="card" style="margin-top:14px">
-    <div class="row" style="align-items:center">
-      <div style="flex:3 1 480px"><span class="kind ${KIND[kind]?.cls}">${esc(KIND[kind]?.short)}</span><h2 style="display:inline">${esc(D.exp_name)}</h2>
-        <div style="margin-top:6px"><input type="text" id="rname" value="${esc(R.meta.name)}" style="max-width:340px;font-weight:700" aria-label="Run name"> <span class="small muted">${started.toLocaleString()} \u00b7 ${D.runs.reduce((a, r) => a + r.deals.length, 0).toLocaleString()} deals \u00b7 seed ${exp.run?.seed} \u00b7 ${exp.run?.mode === "full" ? "Ben full mode" : kind === "dd" ? "double dummy only" : "Ben fast mode"}${D.status !== "done" ? ` \u00b7 <b>${esc(D.status)}</b>` : ""}</span></div>
+    <div class="row" style="align-items:flex-start">
+      <div style="flex:3 1 480px"><span class="kind ${KIND[kind]?.cls}">${esc(KIND[kind]?.short)}</span><span class="small muted">${esc(D.exp_name)}</span>
+        <h2 style="margin-top:6px">${esc(R.meta.name)}</h2>
+        <div class="small muted" style="margin-top:4px">${started.toLocaleString()} · ${D.runs.reduce((a, r) => a + r.deals.length, 0).toLocaleString()} deals · seed ${exp.run?.seed} · ${exp.run?.mode === "full" ? "Ben full mode" : kind === "dd" ? "double dummy only" : "Ben fast mode"}${D.status !== "done" ? ` · <b>${esc(D.status)}</b>` : ""}</div>
         ${exp.notes ? `<p class="small" style="margin:8px 0 0">${esc(exp.notes)}</p>` : ""}</div>
-      <div class="chips noprint" style="flex:1 1 260px;justify-content:flex-end">
-        <button class="btn sm" type="button" id="csvbtn">Download deals (CSV)</button>
-        <button class="btn sm" type="button" id="jsonbtn">Download run</button>
-        <button class="btn sm" type="button" onclick="print()">Print / PDF</button>
-        <button class="btn sm" type="button" id="delrun">Delete</button></div>
+      <div class="noprint" style="flex:1 1 300px;display:flex;flex-direction:column;gap:8px;align-items:flex-end">
+        <div class="chips" style="justify-content:flex-end"><button class="btn sm" type="button" id="renrun">Rename</button><button class="btn sm" type="button" id="delrun">Delete</button></div>
+        <label class="f" style="flex-direction:row;align-items:center;gap:8px">Folder <select id="runfolder" style="width:auto;min-height:34px">${folderOptions(R.meta.folder)}</select></label>
+        <div class="chips" style="justify-content:flex-end"><a class="btn sm go" href="/api/runs/${esc(D.id)}/xlsx" id="xlsxbtn">Download Excel report</a><button class="btn sm" type="button" id="csvbtn">CSV</button><button class="btn sm" type="button" id="jsonbtn">Run file</button><button class="btn sm" type="button" onclick="print()">Print / PDF</button></div>
+      </div>
     </div>
     <label class="f" style="margin-top:10px">Your notes on this run<textarea id="rnote" placeholder="What did you learn? (saved automatically)">${esc(R.meta.note || "")}</textarea></label>
   </div>
   ${D.error ? `<div class="errbox">${esc(D.error)}</div>` : ""}
   ${multi ? matrixHtml() : ""}
   <div id="detail">${kind === "dd" ? ddDetailHtml(run) : duelDetailHtml(run)}</div>
-  <div class="caveat" style="margin-top:28px"><b>How far to trust this.</b> Partner and the opponents bid the way Ben's neural network learned to bid, not the way your partnership or real opponents would; different agreements could change the answer. Double dummy scoring assumes perfect play and defence, which flatters declarers and pre-empters' opponents alike. A 95% range that includes zero means the simulation can't tell the options apart, not that they are equal: run more deals. Small changes to a hand can change the answer.</div>`;
+  <div class="caveat" style="margin-top:28px"><b>How far to trust this.</b> Partner and the opponents bid like Ben (see <a href="#/help/ben" style="color:var(--sun)">how Ben bids</a>), not like your partnership or real opponents; different agreements could change the answer. Double dummy scoring assumes perfect play and defence. A 95% range that includes zero means the simulation can't tell the options apart, not that they are equal.</div>`;
   bindRun();
+}
+function fold(id, title, sub, body, openDefault) {
+  R.open = R.open || {};
+  const open = id in R.open ? R.open[id] : openDefault;
+  return `<details class="fold sec" data-fold-id="${id}" ${open ? "open" : ""}><summary><span class="fh">${title}</span>${sub ? `<span class="muted fs">${sub}</span>` : ""}<span class="fx">${open ? "Hide" : "Show"}</span></summary>${body}</details>`;
+}
+function folderOptions(cur) {
+  return `<option value="">No folder</option>` + (R.folders || []).map(f => `<option value="${esc(f.id)}" ${f.id === cur ? "selected" : ""}>${esc(f.name)}</option>`).join("");
+}
+
+function pairPicker(run) {
+  const [a, b] = pairOf(run);
+  const alts = run.lines.slice(1);
+  return `<div class="chips noprint" style="align-items:center">
+    ${alts.length > 1 ? alts.map((bb, i) => `<button type="button" class="chip ${R.pair === i + 1 ? "on" : ""}" data-pair="${i + 1}">${R.swap ? `${callHtml(run.lines[0])} tested against ${lineHtml(bb)}` : `${lineHtml(bb)} tested against ${callHtml(run.lines[0])}`}</button>`).join("") : ""}
+    <button type="button" class="chip" id="swapbtn" title="Make the other call the baseline">&#8644; Swap: make ${lineHtml(b)} the baseline</button></div>`;
 }
 
 function matrixHtml() {
@@ -782,84 +951,80 @@ function matrixHtml() {
     return {txt: fmt(st.m), sub: `${fmt(st.lo, 1)} to ${fmt(st.hi, 1)}`, v: st.lo > 0 || st.hi < 0 ? st.m : st.m * 0.35, scale: 1.5};
   };
   const color = (v, sc) => { const x = Math.max(-1, Math.min(1, v / sc)); return x >= 0 ? `rgba(182,242,107,${0.15 + 0.85 * x})` : `rgba(255,77,141,${0.15 + 0.85 * -x})`; };
-  const pairSel = kind === "dd" ? "" : `<div class="chips" style="margin-bottom:10px">${r0.lines.slice(1).map((b, i) => `<button type="button" class="chip ${R.pair === i + 1 ? "on" : ""}" data-pair="${i + 1}">${callHtml(b)} vs ${callHtml(r0.lines[0])}</button>`).join("")}</div>`;
-  return `<section class="sec"><div class="sec-head"><h2>Side by side</h2><span class="muted">${kind === "dd" ? "how often we can make game" : "IMPs per board for the second call against the first (95% range underneath)"}. Click a square for the details.</span></div>
-    <div class="card">${pairSel}<table class="matrix"><thead><tr><th></th>${vuls.map(v => `<th>${esc(VULTXT[v])}</th>`).join("")}</tr></thead><tbody>
+  const [a, b] = kind === "dd" ? [] : pairOf(r0);
+  return `<section class="sec"><div class="sec-head"><h2>Side by side${tip(kind === "dd" ? TIP.ddgame : TIP.matrix)}</h2><span class="muted">${kind === "dd" ? "how often we can make game" : `gain from <b>${lineHtml(b)}</b> over the baseline <b>${lineHtml(a)}</b>, IMPs per board`}. Click a square for its details.</span></div>
+    <div class="card">${kind === "dd" ? "" : pairPicker(r0)}<table class="matrix" style="margin-top:8px"><thead><tr><th></th>${vuls.map(v => `<th>${esc(VULTXT[v])}</th>`).join("")}</tr></thead><tbody>
       ${positions.map(p => `<tr><th style="text-align:right">${POSTXT[p]}</th>${vuls.map(v => { const i = D.runs.findIndex(r => r.position === p && r.vul === v); if (i < 0) return "<td></td>"; const x = val(D.runs[i]); return `<td class="cell ${i === R.ri ? "sel" : ""}" data-ri="${i}" style="background:${color(x.v, x.scale)};padding:10px 16px;min-width:120px">${x.txt}<small>${esc(x.sub)}</small></td>`; }).join("")}</tr>`).join("")}
     </tbody></table>
     <p><button type="button" class="btn sm ${R.ri < 0 ? "dark" : ""}" data-ri="-1">${R.ri < 0 ? "Showing" : "Show"} all combinations pooled together</button> <span class="small muted">Pools every deal, so you can slice by seat, vulnerability and hand type at once.</span></p>
-    ${kind === "dd" ? "" : `<p class="hint">Green: ${callText(pairOf(r0)[1])} does better. Pink: ${callText(pairOf(r0)[0])} does better. Pale colours: the range includes zero, so no clear winner.</p>`}</div></section>`;
+    ${kind === "dd" ? "" : `<p class="hint">Green: ${lineName(b)} does better. Pink: ${lineName(a)} does better. Pale: too close to call.</p>`}</div></section>`;
 }
 
 function runHeader(run) {
-  if (run.pooled) return `<div class="card cream flat" style="margin-top:22px"><b>All ${R.data.runs.length} combinations pooled</b> \u00b7 ${run.deals.length.toLocaleString()} deals.
-    <table class="t" style="margin-top:6px"><tbody>${ROLES.map(r => `<tr><td style="width:150px"><b>${ROLE_LONG[r]}</b></td><td style="text-align:left">${esc(run.players[r])}</td></tr>`).join("")}</tbody></table>
+  const players = `<table class="t" style="margin-top:6px"><tbody>${ROLES.map(r => `<tr><td style="width:150px"><b>${ROLE_LONG[r]}</b></td><td style="text-align:left">${esc(run.players[r])}</td></tr>`).join("")}</tbody></table>`;
+  if (run.pooled) return `<div class="card cream flat" style="margin-top:22px"><b>All ${R.data.runs.length} combinations pooled</b> · ${run.deals.length.toLocaleString()} deals.${players}
     <p class="small muted" style="margin:6px 0 0">Players who passed before you also had to fit the "passed" description. Use "Slice the deals" with Seat or Vulnerability to compare.</p></div>`;
-  return `<div class="card cream flat" style="margin-top:22px"><b>${esc(run.label)}</b>${run.before.length ? ` \u00b7 auction: ${run.before.map(callHtml).join(" \u2013 ")} \u2013 <b>?</b>` : " \u00b7 you are first to call"} \u00b7 dealer ${SEATNAME[run.dealer]}
-    <table class="t" style="margin-top:6px"><tbody>${ROLES.map(r => `<tr><td style="width:150px"><b>${ROLE_LONG[r]}</b></td><td style="text-align:left">${esc(run.players[r])}</td></tr>`).join("")}</tbody></table>
-    <p class="small muted" style="margin:6px 0 0">${run.deals.length.toLocaleString()} deals${run.ben_checked?.length ? ` \u00b7 Ben checked the earlier calls of ${run.ben_checked.map(r => ROLE_NAME[r]).join(", ")} (${run.ben_rejected.toLocaleString()} deals thrown out)` : ""} \u00b7 ${Math.round(run.tries).toLocaleString()} random deals tried per deal kept \u00b7 ${run.elapsed}s</p></div>`;
-}
-
-function verdictText(st, a, b, ctx) {
-  const A = callText(a), B = callText(b);
-  if (st.lo > 0) return `${B} beats ${A} by ${st.m.toFixed(2)} IMPs a board.`;
-  if (st.hi < 0) return `${A} beats ${B} by ${(-st.m).toFixed(2)} IMPs a board.`;
-  return `No clear difference between ${A} and ${B}.`;
+  return `<div class="card cream flat" style="margin-top:22px"><b>${esc(run.label)}</b>${run.before.length ? ` · auction so far: ${run.before.map(callHtml).join(" – ")} – <b>?</b>` : " · you are first to call"} · dealer ${SEATNAME[run.dealer]}${players}
+    <p class="small muted" style="margin:6px 0 0">${run.deals.length.toLocaleString()} deals · ${Math.round(run.tries).toLocaleString()} random deals tried per deal kept${tip(TIP.tries)}${run.ben_checked?.length ? ` · Ben checked the earlier calls of ${run.ben_checked.map(r => ROLE_NAME[r]).join(", ")}: ${run.ben_rejected.toLocaleString()} deals thrown out${tip(TIP.benrej)}` : ""} · ${run.elapsed}s</p></div>`;
 }
 
 function duelDetailHtml(run) {
   const [a, b] = pairOf(run);
+  const A = lineName(a), B = lineName(b);
   const deals = run.deals;
   const imps = deals.map(d => lineDiff(run, a, b, d)), pts = deals.map(d => lineDiff(run, a, b, d, false));
   const st = stats(imps), sp = stats(pts);
   const better = imps.filter(x => x > 0).length / deals.length, worse = imps.filter(x => x < 0).length / deals.length;
   const ptsBetter = pts.filter(x => x > 0).length / deals.length, ptsWorse = pts.filter(x => x < 0).length / deals.length;
   const mpB = 100 * (ptsBetter + 0.5 * (1 - ptsBetter - ptsWorse));
-  const pairChips = run.lines.length > 2 ? `<div class="chips noprint">${run.lines.slice(1).map((bb, i) => `<button type="button" class="chip ${R.pair === i + 1 ? "on" : ""}" data-pair="${i + 1}">${callHtml(bb)} vs ${callHtml(run.lines[0])}</button>`).join("")}</div>` : "";
-  // Ben's own choice
+  const winner = st.lo > 0 ? b : st.hi < 0 ? a : null;
+  const verdict = winner === b ? `${B} wins by ${st.m.toFixed(2)} IMPs a board.` : winner === a ? `${A} wins: ${B} costs ${(-st.m).toFixed(2)} IMPs a board.` : `Too close to call.`;
+  const side = (L, role) => `<div class="side ${role} ${winner === L ? "win" : ""}"><small>${role === "base" ? "Baseline" : "Tested call"}</small><b>${lineHtml(L)}</b>${winner === L ? `<span class="crown">★ better</span>` : ""}</div>`;
   let benTxt = "";
   if (run.lines.includes("BEN")) {
     const k = run.before.length, cnt = {};
     deals.forEach(d => { const c = d.lines.BEN.au.split(" ")[d._k ?? k] || "?"; cnt[c] = (cnt[c] || 0) + 1; });
     benTxt = Object.entries(cnt).sort((x, y) => y[1] - x[1]).map(([c, n]) => `${callHtml(c)} ${pct(n / deals.length)}`).join(", ");
   }
-  // where from
   const cats = [["Only we can make a game", d => d.we !== "part" && d.they === "part"], ["Only they can make a game", d => d.they !== "part" && d.we === "part"],
     ["Both sides can make a game", d => d.we !== "part" && d.they !== "part"], ["Neither side has a game", d => d.we === "part" && d.they === "part"]];
   const whereRows = cats.map(([n, f]) => { const sub = deals.filter(f); if (!sub.length) return ""; const m = stats(sub.map(d => lineDiff(run, a, b, d))).m, sh = sub.length / deals.length; return `<tr><td>${n}</td><td>${pct(sh)}</td><td>${fmt(m)}</td><td><b>${fmt(sh * m)}</b></td></tr>`; }).join("");
   const wg = deals.filter(d => d.we !== "part"), tg = deals.filter(d => d.they !== "part");
-  const gameRows = run.lines.map(L => {
+  const order = [a, b, ...run.lines.filter(L => L !== a && L !== b)];
+  const gameRows = order.map(L => {
     const wbm = wg.length ? wg.filter(d => d.lines[L].side === "we" && d.lines[L].game && d.lines[L].made).length / wg.length : null;
     const steal = wg.length ? wg.filter(d => d.lines[L].side === "they").length / wg.length : null;
     const tbm = tg.length ? tg.filter(d => d.lines[L].side === "they" && d.lines[L].game && d.lines[L].made).length / tg.length : null;
     const avg = stats(deals.map(d => d.lines[L].us)).m;
-    return `<tr><td><b>${callHtml(L)}</b></td><td>${fmt(avg, 0)}</td><td>${wbm == null ? "\u2013" : pct(wbm)}</td><td>${steal == null ? "\u2013" : pct(steal)}</td><td>${tbm == null ? "\u2013" : pct(tbm)}</td></tr>`;
+    const tag = L === a ? ' <span class="small muted">baseline</span>' : L === b ? ' <span class="small muted">tested</span>' : "";
+    return `<tr><td><b>${lineHtml(L)}</b>${tag}</td><td>${fmt(avg, 0)}</td><td>${wbm == null ? "–" : pct(wbm)}</td><td>${steal == null ? "–" : pct(steal)}</td><td>${tbm == null ? "–" : pct(tbm)}</td></tr>`;
   }).join("");
   const par = stats(deals.map(d => d.par)).m;
   return `${runHeader(run)}
   <section class="sec"><div class="card">
-    ${pairChips}
-    <div class="hand" style="margin-top:8px">the verdict</div>
-    <div class="verdict">${esc(verdictText(st, a, b))}</div>
-    <p style="max-width:900px;font-size:17px">Choosing ${callHtml(b)} instead of ${callHtml(a)} is worth <b>${fmt(st.m)} IMPs a board</b> on average. 95% range: ${fmt(st.lo)} to ${fmt(st.hi)}${st.lo <= 0 && st.hi >= 0 ? " (includes zero, so the simulation can't separate them; more deals may help)" : ""}.</p>
-    ${ciBar([{label: `${callText(b)} vs ${callText(a)}`, ...st}])}
-    <div class="stats" style="margin-top:16px">
-      <div class="stat"><span class="v">${fmt(st.m)}</span><span class="l">IMPs per board (teams)</span></div>
-      <div class="stat"><span class="v">${fmt(sp.m, 0)}</span><span class="l">points per board (95%: ${fmt(sp.lo, 0)} to ${fmt(sp.hi, 0)})</span></div>
-      <div class="stat"><span class="v">${pct(better)} / ${pct(worse)}</span><span class="l">boards ${callText(b)} wins / loses IMPs (rest flat)</span></div>
-      <div class="stat"><span class="v">${mpB.toFixed(0)}%</span><span class="l">matchpoints for ${callText(b)} if the only other table chose ${callText(a)}</span></div>
-    </div>
-    ${benTxt ? `<p style="margin-top:14px"><b>Left to choose, Ben bids:</b> ${benTxt}</p>` : ""}
+    ${pairPicker(run)}
+    <div class="matchup" style="margin-top:14px">${side(a, "base")}<span class="vs">vs</span>${side(b, "alt")}</div>
+    <div class="verdict" style="margin-top:12px">${esc(verdict)}</div>
+    <p style="max-width:860px;font-size:17px;margin:6px 0 12px">Choosing <b>${esc(B)}</b> instead of <b>${esc(A)}</b>: <b>${fmt(st.m)} IMPs a board</b>${tip(TIP.imps)}, 95% range ${fmt(st.lo)} to ${fmt(st.hi)}${tip(TIP.range)}.</p>
+    ${ciBar([{label: `${B} over ${A}`, ...st}])}
+    <div class="split" style="margin-top:16px" title="Share of deals">
+      <i class="w" style="width:${(100 * better).toFixed(1)}%"></i><i class="t" style="width:${(100 * (1 - better - worse)).toFixed(1)}%"></i><i class="l" style="width:${(100 * worse).toFixed(1)}%"></i></div>
+    <div class="splitlab"><span><b>${pct(better)}</b> of deals ${esc(B)} does better</span><span><b>${pct(1 - better - worse)}</b> the same</span><span><b>${pct(worse)}</b> ${esc(B)} does worse${tip(TIP.winloss)}</span></div>
+    ${benTxt ? `<p style="margin:14px 0 0"><b>Left to choose, Ben bids:</b> ${benTxt}${tip(TIP.ben)}</p>` : ""}
+    <details class="more" style="margin-top:14px"><summary>More numbers</summary>
+      <table class="t" style="margin-top:8px;max-width:640px"><tbody>
+        <tr><td>Total points per board (no IMP conversion)${tip(TIP.points)}</td><td><b>${fmt(sp.m, 0)}</b> <span class="muted">(95% range ${fmt(sp.lo, 0)} to ${fmt(sp.hi, 0)})</span></td></tr>
+        <tr><td>Matchpoints for ${esc(B)} against a table that chose ${esc(A)}${tip(TIP.mp)}</td><td><b>${mpB.toFixed(0)}%</b></td></tr>
+        <tr><td>Deals simulated</td><td><b>${deals.length.toLocaleString()}</b></td></tr></tbody></table></details>
   </div></section>
-  <section class="sec grid2">
-    <div class="card"><h3>Average score for your side</h3>
-      <table class="t" style="margin-top:8px"><thead><tr><th>After</th><th>Avg score</th><th>We bid &amp; make game*</th><th>They play it*</th><th>They bid &amp; make game**</th></tr></thead><tbody>${gameRows}</tbody></table>
-      <p class="hint">* on the ${wg.length} deals where we can make a game (${pct(wg.length / deals.length)}). ** on the ${tg.length} deals where they can (${pct(tg.length / deals.length)}). Par for these deals averages ${fmt(par, 0)} for us.</p></div>
-    <div class="card"><h3>Where the difference comes from</h3>
-      <table class="t" style="margin-top:8px"><thead><tr><th>Who can make a game (double dummy)</th><th>Share</th><th>IMPs/bd</th><th>Adds</th></tr></thead><tbody>${whereRows}
+  ${fold("why", "Where the gains and losses come from", "average scores, games bid and missed", `<div class="grid2">
+    <div class="card"><h3>Average score for your side${tip(TIP.avg)}</h3>
+      <table class="t" style="margin-top:8px"><thead><tr><th>After</th><th>Avg score</th><th>We bid &amp; make game*${tip(TIP.webid)}</th><th>They play it*${tip(TIP.theyplay)}</th><th>They bid &amp; make game**${tip(TIP.theybid)}</th></tr></thead><tbody>${gameRows}</tbody></table>
+      <p class="hint">* on the ${wg.length} deals where we can make a game (${pct(wg.length / deals.length)}). ** on the ${tg.length} deals where they can (${pct(tg.length / deals.length)}). Par for these deals averages ${fmt(par, 0)} for us${tip(TIP.par)}.</p></div>
+    <div class="card"><h3>Who can make a game${tip(TIP.where)}</h3>
+      <table class="t" style="margin-top:8px"><thead><tr><th>Deals where (double dummy)</th><th>Share</th><th>${esc(B)} gain, IMPs/bd</th><th>Adds up to</th></tr></thead><tbody>${whereRows}
         <tr><td><b>Total</b></td><td></td><td></td><td><b>${fmt(st.m)}</b></td></tr></tbody></table>
-      <p class="hint">Each row's contribution is its share of deals times its average swing; they add up to the total.</p></div>
-  </section>
+      <p class="hint">Positive numbers favour ${esc(B)}, negative favour ${esc(A)}.</p></div></div>`, false)}
   ${explorerHtml(run)}
   ${dealsHtml(run)}`;
 }
@@ -867,12 +1032,11 @@ function duelDetailHtml(run) {
 function ciBar(items) {
   const lo = Math.min(-0.5, ...items.map(i => i.lo)), hi = Math.max(0.5, ...items.map(i => i.hi));
   const X = v => (100 * (v - lo) / (hi - lo)).toFixed(2) + "%";
-  return items.map(it => `<div style="display:flex;gap:12px;align-items:center;max-width:720px"><span class="small" style="width:150px">${esc(it.label)}</span>
+  return items.map(it => `<div style="display:flex;gap:12px;align-items:center;max-width:760px"><span class="small" style="width:170px">${esc(it.label)}</span>
     <div class="cibar" style="flex:1"><div class="axis"></div><div class="zero" style="left:${X(0)}"></div><div class="ci" style="left:${X(it.lo)};width:calc(${X(it.hi)} - ${X(it.lo)})"></div><div class="pt" style="left:calc(${X(it.m)} - 2px)"></div></div>
-    <span class="small muted" style="width:90px">${fmt(lo, 1)} \u2026 ${fmt(hi, 1)}</span></div>`).join("");
+    <span class="small muted" style="width:120px">dashed line = no difference</span></div>`).join("");
 }
 
-// ---- explorer: slice the deals by any feature
 function groupings(run) {
   const kind = R.data.kind;
   const [a, b] = kind === "dd" ? [null, null] : pairOf(run);
@@ -930,7 +1094,7 @@ function explorerHtml(run) {
       + `<tr><td><b>All deals</b></td><td>${run.deals.length}</td><td><b>${met[3] === "pct" ? pct(all.m) : all.m.toFixed(1)}</b></td><td></td></tr>`;
   } else {
     const [a, b] = pairOf(run);
-    head = `<th>${esc(g[1])}</th><th>Deals</th><th>${callText(b)} vs ${callText(a)}, IMPs/bd</th><th>95% range</th><th style="width:30%"></th><th>${callText(b)} wins / loses</th>`;
+    head = `<th>${esc(g[1])}</th><th>Deals</th><th>Gain from ${lineName(b)} over ${lineName(a)}, IMPs/bd${tip(TIP.imps)}</th><th>95% range${tip(TIP.range)}</th><th style="width:28%"><span class="small">← ${esc(lineName(a))} better · ${esc(lineName(b))} better →</span></th><th>${lineName(b)} better / worse${tip(TIP.winloss)}</th>`;
     const sts = keys.map(k => stats(groups[k].map(i => lineDiff(run, a, b, run.deals[i]))));
     const mx = Math.max(1, ...sts.map(s => Math.abs(s.m)));
     rows = keys.map((k, j) => { const s = sts[j], ids = groups[k];
@@ -939,13 +1103,13 @@ function explorerHtml(run) {
       return `<tr class="click" data-filter="${esc(k)}" style="${ids.length < 15 ? "opacity:.55" : ""}${R.filter === k ? ";background:var(--cream)" : ""}"><td>${esc(k)}</td><td>${ids.length}</td><td><b class="${clear ? (s.m > 0 ? "green" : "red") : ""}">${fmt(s.m)}</b></td><td class="muted">${ids.length > 1 ? `${fmt(s.lo, 1)} to ${fmt(s.hi, 1)}` : ""}</td>
         <td><div class="bar div"><i class="${s.m < 0 ? "neg" : ""}" style="${s.m >= 0 ? `left:50%;width:${half}%` : `left:${50 - half}%;width:${half}%`}"></i></div></td><td>${pct(w)} / ${pct(l)}</td></tr>`; }).join("");
   }
-  return `<section class="sec"><div class="sec-head"><h2>Slice the deals</h2><span class="muted">${kind === "hunt" ? "this is where you find which hands gain" : kind === "dd" ? "see which hands do better" : "see when one call does better"}</span></div>
+  return fold("slice", `Slice the deals${tip(TIP.slice)}`, kind === "hunt" ? "this is where you find which hands gain" : kind === "dd" ? "see which hands do better" : "see when one call does better", `
     <div class="card"><div class="row" style="gap:14px">
       <label class="f" style="flex:1 1 280px">Group the deals by<select id="grpsel">${gs.map(x => `<option value="${x[0]}" ${x[0] === g[0] ? "selected" : ""}>${esc(x[1])}</option>`).join("")}</select></label>
       ${kind === "dd" ? `<label class="f" style="flex:1 1 240px">Show<select id="ddmet">${ddMetrics(run).map(x => `<option value="${esc(x[0])}" ${x[0] === R.ddMetric ? "selected" : ""}>${esc(x[1])}</option>`).join("")}</select></label>` : ""}
     </div>
     <table class="t" style="margin-top:12px"><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table>
-    <p class="hint">Faded rows have fewer than 15 deals, so treat them with care. Click a row to see those deals below.${kind === "hunt" ? " Tip: for hand-type questions, try your HCP, suit quality (A K Q J 10 in the long suit), losing trick count and shape." : ""}</p></div></section>`;
+    <p class="hint">Faded rows have fewer than 15 deals, so treat them with care. Click a row to see those deals below.${kind === "hunt" ? " Tip: for hand-type questions, try your HCP, suit quality (A K Q J 10 in the long suit), losing trick count and shape." : ""}</p></div>`, true);
 }
 
 // ---- deal browser
@@ -957,33 +1121,71 @@ function dealsHtml(run) {
   let sorts = [["first", "In order"]];
   if (kind !== "dd") {
     const [a, b] = pairOf(run);
-    sorts = [["gain", `Biggest gains for ${callText(b)}`], ["loss", `Biggest losses for ${callText(b)}`], ["first", "In order"]];
+    sorts = [["gain", `Where ${lineName(b)} gained most`], ["loss", `Where ${lineName(b)} lost most`], ["first", "In order"]];
     if (R.sort === "gain") idx.sort((i, j) => lineDiff(run, a, b, run.deals[j], false) - lineDiff(run, a, b, run.deals[i], false));
     if (R.sort === "loss") idx.sort((i, j) => lineDiff(run, a, b, run.deals[i], false) - lineDiff(run, a, b, run.deals[j], false));
   }
   const show = idx.slice(0, R.shown);
-  return `<section class="sec"><div class="sec-head"><h2>The deals</h2><span class="muted">${R.filter != null ? `only "${esc(g[1])}: ${esc(R.filter)}" (${idx.length}) \u00b7 <a href="#" id="clearfilter">show all</a>` : `${idx.length} deals`}</span></div>
-    <div class="card"><div class="chips noprint">${sorts.map(([k, l]) => `<button type="button" class="chip ${R.sort === k ? "on" : ""}" data-sort="${k}">${esc(l)}</button>`).join("")}</div>
-    ${show.map(i => dealRowHtml(run, i)).join("")}
-    ${idx.length > R.shown ? `<p class="noprint"><button class="btn" type="button" id="more">Show more deals</button></p>` : ""}</div></section>`;
+  const sub = R.filter != null ? `only "${esc(g[1])}: ${esc(R.filter)}" (${idx.length}) · <a href="#" id="clearfilter">show all</a>` : `${idx.length} deals, one line each · click a deal to see the hands and auctions`;
+  return fold("deals", "The deals", sub, `<div class="card"><div class="chips noprint">${sorts.map(([k, l]) => `<button type="button" class="chip ${R.sort === k ? "on" : ""}" data-sort="${k}">${esc(l)}</button>`).join("")}</div>
+    <div class="deallist" style="margin-top:10px">${show.map(i => dealLine(run, i)).join("")}</div>
+    ${idx.length > R.shown ? `<p class="noprint"><button class="btn" type="button" id="more">Show ${Math.min(10, idx.length - R.shown)} more</button> <span class="small muted">${R.shown} of ${idx.length} shown</span></p>` : ""}</div>`, R.filter != null);
+}
+function dealLine(run, i) {
+  /* One collapsed line per deal; opening it shows the full deal. */
+  const d = run.deals[i], kind = R.data.kind;
+  let right;
+  if (kind === "dd") right = `<span>We can make <b>${d.we === "part" ? "a part score" : d.we}</b> · par ${fmt(d.par, 0)}</span>`;
+  else {
+    const [a, b] = pairOf(run), di = lineDiff(run, a, b, d);
+    const con = L => { const m = String(d.lines[L].res).match(/^(\S+) by ([NESW])/); return m ? `${m[1].replace(/^([1-7])([CDHS])/, (q, l, x) => l + SYM[x]).replace(/^([1-7])N(?!T)/, "$1NT")} by ${ROLE_NAME[SEAT_ROLE[SEATS.indexOf(m[2])]]}` : "Passed out"; };
+    right = `<span class="small">${esc(lineName(a))}: ${esc(con(a))} · ${esc(lineName(b))}: ${esc(con(b))}</span><b class="sw ${di > 0 ? "green" : di < 0 ? "red" : "muted"}">${di === 0 ? "flat" : (di > 0 ? "+" : "−") + Math.abs(di) + " IMPs"}</b>`;
+  }
+  return `<details class="dl" data-deal="${i}"><summary><b>Deal ${i + 1}</b><span class="yh">${handHtml(d.hands[2])}</span>${right}</summary><div class="dlbody">${(R.opened || {})[i] ? dealRowHtml(run, i) : ""}</div></details>`;
 }
 function dealRowHtml(run, i) {
   const d = run.deals[i], kind = R.data.kind;
-  const ddT = `<table class="ddmini"><tr><th></th>${["\u2663", "\u2666", "\u2665", "\u2660", "NT"].map(x => `<th>${x}</th>`).join("")}</tr>
+  const ddT = `<table class="ddmini"><tr><th></th>${["♣", "♦", "♥", "♠", "NT"].map(x => `<th>${x}</th>`).join("")}</tr>
     ${[[2, "You"], [0, "Partner"], [3, "LHO"], [1, "RHO"]].map(([s, n]) => `<tr><th>${n}</th>${d.dd.map(row => `<td>${row[s]}</td>`).join("")}</tr>`).join("")}</table>`;
   let right;
   if (kind === "dd") {
-    right = `<div><b>Double dummy tricks</b>${ddT}<p class="small">Par: ${esc(d.par_c || "")} (${fmt(d.par, 0)} for us). We can make: <b>${d.we === "part" ? "a part score" : d.we}</b>; they can make: <b>${d.they === "part" ? "a part score" : d.they}</b>.</p>
+    right = `<div><b>Double dummy tricks${tip(TIP.dd)}</b>${ddT}<p class="small">Par: ${esc(d.par_c || "")} (${fmt(d.par, 0)} for us)${tip(TIP.par)}. We can make: <b>${d.we === "part" ? "a part score" : d.we}</b>; they can make: <b>${d.they === "part" ? "a part score" : d.they}</b>.</p>
       ${d.contracts ? Object.entries(d.contracts).map(([c, v]) => `<div class="small">${esc(c)}: ${v.tricks} tricks, ${v.made ? "makes" : "fails"} (${fmt(v.us, 0)})</div>`).join("") : ""}</div>`;
   } else {
-    const dealer = SEATS.indexOf(d._dealer || run.dealer);
     const [a, b] = pairOf(run);
-    right = `<div>${run.lines.map(L => { const x = d.lines[L], au = x.au.split(" ");
-        return `<div class="auline"><b>After ${callHtml(L)}:</b> ${au.map((c, k) => `<span title="${SEATNAME[SEATS[(dealer + k) % 4]]}">${callHtml(c)}</span>`).join(" ")} <br><b>${esc(x.res)}</b> \u2192 us ${fmt(x.us, 0)}</div>`; }).join("")}
-      <p class="small"><b>${callText(b)} vs ${callText(a)}: ${fmt(lineDiff(run, a, b, d, false), 0)} points = ${fmt(lineDiff(run, a, b, d), 0)} IMPs.</b> Par ${fmt(d.par, 0)} for us (${esc(d.par_c || "")}).</p>
+    const diff = lineDiff(run, a, b, d, false), di = lineDiff(run, a, b, d);
+    const order = [a, b, ...run.lines.filter(L => L !== a && L !== b)];
+    const summary = diff === 0 ? `${lineName(b)} and ${lineName(a)} scored the same.` : `${lineName(b)} ${diff > 0 ? "gains" : "loses"} ${Math.abs(diff)} points (${Math.abs(di)} IMP${Math.abs(di) === 1 ? "" : "s"}) against ${lineName(a)}.`;
+    right = `<div><div class="bidtables">${order.map(L => bidTable(run, d, L, L === a ? "baseline" : L === b ? "tested" : "")).join("")}</div>
+      <p style="margin:10px 0 4px"><b class="${diff > 0 ? "green" : diff < 0 ? "red" : ""}">${esc(summary)}</b> <span class="small muted">Par ${fmt(d.par, 0)} for us (${esc(d.par_c || "")})${tip(TIP.par)}</span></p>
       <details><summary class="small">Double dummy tricks</summary>${ddT}</details></div>`;
   }
   return `<div class="dealrow"><div><b class="small">Deal ${i + 1}</b>${dealHtml(d.hands, {dealer: d._dealer || run.dealer, vul: VULTXT[d._vul || run.vul] + (d._pos ? ", you " + POSTXT[d._pos] : ""), hcp: d.hands.map(hcpOf)})}</div>${right}</div>`;
+}
+function bidTable(run, d, L, role) {
+  /* One auction as a W-N-E-S bidding table: passes muted, the opening bid underlined, your compared call highlighted. */
+  const x = d.lines[L], au = x.au.split(" ");
+  const dealer = SEATS.indexOf(d._dealer || run.dealer), cols = [3, 0, 1, 2];
+  const k = d._k ?? run.before.length;
+  const firstBid = au.findIndex(c => /^[1-7]/.test(c));
+  const cells = []; for (let j = 0; j < cols.indexOf(dealer); j++) cells.push("<td></td>");
+  au.forEach((c, j) => {
+    const cls = [c === "PASS" ? "p" : c === "X" || c === "XX" ? "dbl" : "bid", j === k ? "cmp" : "", j === firstBid ? "first" : ""].join(" ");
+    cells.push(`<td class="${cls}" title="${ROLE_NAME[SEAT_ROLE[(dealer + j) % 4]]}">${c === "PASS" ? "Pass" : callHtml(c)}</td>`);
+  });
+  let rows = ""; for (let j = 0; j < cells.length; j += 4) rows += "<tr>" + cells.slice(j, j + 4).join("") + "</tr>";
+  const m = String(x.res).match(/^(\S+) by ([NESW]) (.+)$/);
+  let res;
+  if (!m) res = `<b>${esc(x.res)}</b>`;
+  else {
+    const con = m[1].replace(/^([1-7])([CDHS])/, (q, l, st) => l + SYM[st]).replace(/^([1-7])N(?!T)/, "$1NT");
+    const r = m[3] === "=" ? "made exactly" : m[3].startsWith("+") ? `made ${m[3]}` : `down ${m[3].slice(1)}`;
+    res = `<b>${esc(con)}</b> by ${ROLE_NAME[SEAT_ROLE[SEATS.indexOf(m[2])]]}, ${r}`;
+  }
+  const opener = firstBid >= 0 ? `${ROLE_NAME[SEAT_ROLE[(dealer + firstBid) % 4]]} opened` : "Passed out";
+  return `<div class="bt"><div class="cap">${L === "BEN" ? "Ben chooses" : `After ${callHtml(L)}`} ${role ? `<span class="small muted">(${role})</span>` : ""}</div>
+    <table><thead><tr>${cols.map(s => `<th class="${s === 2 ? "me" : ""}">${ROLE_NAME[SEAT_ROLE[s]]}${s === dealer ? '<span class="dealer-tag">D</span>' : ""}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table>
+    <div class="res">${res} <span class="small muted">· ${opener}</span><br>Score for us: <b class="${x.us > 0 ? "green" : x.us < 0 ? "red" : ""}">${fmt(x.us, 0)}</b></div></div>`;
 }
 
 function ddDetailHtml(run) {
@@ -1005,37 +1207,48 @@ function ddDetailHtml(run) {
     <div class="hand">the short answer</div>
     <div class="verdict">We can make game on ${pct(share(d => d.we !== "part"))} of these deals${share(d => d.we === "slam") >= 0.02 ? `, and slam on ${pct(share(d => d.we === "slam"))}` : ""}.</div>
     <div class="stats" style="margin-top:14px">
-      <div class="stat"><span class="v">${pct(share(d => d.we !== "part"))}</span><span class="l">we can make a game (double dummy)</span></div>
-      <div class="stat"><span class="v">${pct(share(d => d.we === "slam"))}</span><span class="l">we can make a slam</span></div>
-      <div class="stat"><span class="v">${pct(share(d => d.they !== "part"))}</span><span class="l">they can make a game</span></div>
-      <div class="stat"><span class="v">${fmt(parS.m, 0)}</span><span class="l">average par score for us</span></div>
+      <div class="stat"><span class="v">${pct(share(d => d.we !== "part"))}</span><span class="l">we can make a game (double dummy)${tip(TIP.ddgame)}</span></div>
+      <div class="stat"><span class="v">${pct(share(d => d.we === "slam"))}</span><span class="l">we can make a slam${tip(TIP.ddslam)}</span></div>
+      <div class="stat"><span class="v">${pct(share(d => d.they !== "part"))}</span><span class="l">they can make a game${tip(TIP.ddthey)}</span></div>
+      <div class="stat"><span class="v">${fmt(parS.m, 0)}</span><span class="l">average par score for us${tip(TIP.ddpar)}</span></div>
     </div></div></section>
-  <section class="sec grid2">
-    <div class="card"><h3>Our side, strain by strain</h3><table class="t" style="margin-top:8px"><thead><tr><th>Strain</th><th>Avg tricks</th><th>Game makes</th><th>Slam makes</th><th>Tricks: share of deals</th></tr></thead><tbody>${strainRows}</tbody></table>
+  ${fold("strains", "Strain by strain", "tricks, games and slams in each suit", `<div class="grid2">
+    <div class="card"><h3>Our side, strain by strain${tip(TIP.strain)}</h3><table class="t" style="margin-top:8px"><thead><tr><th>Strain</th><th>Avg tricks</th><th>Game makes</th><th>Slam makes</th><th>Tricks: share of deals</th></tr></thead><tbody>${strainRows}</tbody></table>
       <p class="hint">Tricks for the better declarer of you and partner, with the cards face up.</p></div>
-    ${contracts.length ? `<div class="card"><h3>Your contracts</h3><table class="t" style="margin-top:8px"><thead><tr><th>Contract</th><th>Makes</th><th>Avg score for us</th><th>Avg tricks</th></tr></thead><tbody>
+    ${contracts.length ? `<div class="card"><h3>Your contracts${tip(TIP.contracts)}</h3><table class="t" style="margin-top:8px"><thead><tr><th>Contract</th><th>Makes</th><th>Avg score for us</th><th>Avg tricks</th></tr></thead><tbody>
       ${contracts.map(c => { const v = deals.map(d => d.contracts[c]); return `<tr><td><b>${esc(c)}</b></td><td>${pct(v.filter(x => x.made).length / n)}</td><td>${fmt(stats(v.map(x => x.us)).m, 0)}</td><td>${(v.reduce((a, x) => a + x.tricks, 0) / n).toFixed(1)}</td></tr>`; }).join("")}</tbody></table>
       <p class="hint">Scores use the vulnerability of this run. Negative = we lose points.</p></div>` : ""}
-  </section>
+  </div>`, true)}
   ${explorerHtml(run)}
   ${dealsHtml(run)}`;
 }
 
 function bindRun() {
   const D = R.data;
-  $$("[data-ri]").forEach(el => el.onclick = () => { R.ri = +el.dataset.ri; R.filter = null; R.shown = 8; renderRun(); $("#detail").scrollIntoView({behavior: "smooth"}); });
-  $$("[data-pair]").forEach(el => el.onclick = () => { R.pair = +el.dataset.pair; renderRun(); });
-  $$("[data-filter]").forEach(el => el.onclick = () => { R.filter = R.filter === el.dataset.filter ? null : el.dataset.filter; R.shown = 8; renderRun(); setTimeout(() => $("#detail .sec:last-child")?.scrollIntoView({behavior: "smooth"}), 30); });
-  $$("[data-sort]").forEach(el => el.onclick = () => { R.sort = el.dataset.sort; R.shown = 8; renderRun(); });
+  $$("[data-ri]").forEach(el => el.onclick = () => { R.ri = +el.dataset.ri; R.filter = null; R.shown = 8; R.opened = {}; renderRun(); $("#detail").scrollIntoView({behavior: "smooth"}); });
+  $$("[data-pair]").forEach(el => el.onclick = () => { R.pair = +el.dataset.pair; R.opened = {}; renderRun(); });
+  $$("[data-filter]").forEach(el => el.onclick = () => { R.filter = R.filter === el.dataset.filter ? null : el.dataset.filter; R.shown = 8; R.open.deals = R.filter != null; R.opened = {}; renderRun(); setTimeout(() => $("#detail .sec:last-child")?.scrollIntoView({behavior: "smooth"}), 30); });
+  $$("[data-sort]").forEach(el => el.onclick = () => { R.sort = el.dataset.sort; R.shown = 8; R.opened = {}; renderRun(); });
   const gs = $("#grpsel"); if (gs) gs.onchange = () => { R.group = gs.value; R.filter = null; renderRun(); };
   const dm = $("#ddmet"); if (dm) dm.onchange = () => { R.ddMetric = dm.value; renderRun(); };
-  const mo = $("#more"); if (mo) mo.onclick = () => { R.shown += 12; renderRun(); };
+  const mo = $("#more"); if (mo) mo.onclick = () => { R.shown += 10; R.open.deals = true; renderRun(); };
   const cf = $("#clearfilter"); if (cf) cf.onclick = ev => { ev.preventDefault(); R.filter = null; renderRun(); };
+  $("#xlsxbtn").onclick = async ev => { ev.preventDefault();
+    const r = await fetch(`/api/runs/${D.id}/xlsx`);
+    if (!r.ok) { const j = await r.json().catch(() => ({})); return openModal(`<h2>Can't make the Excel file yet</h2><p>${esc(j.error || "Something went wrong.")}</p>`); }
+    const blob = await r.blob(), a2 = document.createElement("a"); a2.href = URL.createObjectURL(blob); a2.download = fileSafe(D.exp_name + " " + R.meta.name) + ".xlsx"; document.body.appendChild(a2); a2.click(); a2.remove(); toast("Excel report saved to Downloads"); };
   $("#csvbtn").onclick = () => download(fileSafe(D.exp_name + " " + R.meta.name) + ".csv", "\ufeff" + toCsv(D), "text/csv");
   $("#jsonbtn").onclick = () => download(fileSafe(D.exp_name + " " + R.meta.name) + ".parlab-run.json", JSON.stringify(D), "application/json");
-  $("#delrun").onclick = async () => { if (!confirm("Delete this run's results for good?")) return; await api("runs/" + D.id, {method: "DELETE"}); location.hash = "#/exp/" + D.exp_id; };
-  const save = async () => { R.meta.name = $("#rname").value; R.meta.note = $("#rnote").value; await api(`runs/${D.id}/rename`, {body: {name: R.meta.name, note: R.meta.note}}).catch(() => { }); toast("Saved"); };
-  $("#rname").onchange = save; $("#rnote").onchange = save;
+  $("#delrun").onclick = async () => { if (!await confirmBox(`Delete the run <b>${esc(R.meta.name)}</b> and all its results? This can't be undone.`)) return; await api("runs/" + D.id, {method: "DELETE"}); toast("Run deleted"); location.hash = "#/runs"; };
+  $("#renrun").onclick = async () => { const n = await promptBox("Rename this run", R.meta.name, "Run name"); if (!n) return; R.meta.name = n; await api(`runs/${D.id}/rename`, {body: {name: n}}); toast("Renamed"); renderRun(); };
+  $("#runfolder").onchange = async ev => { R.meta.folder = ev.target.value; await api(`runs/${D.id}/rename`, {body: {folder: R.meta.folder}}); toast(R.meta.folder ? "Moved to folder" : "Removed from folder"); };
+  $("#rnote").onchange = async () => { R.meta.note = $("#rnote").value; await api(`runs/${D.id}/rename`, {body: {note: R.meta.note}}).catch(() => { }); toast("Notes saved"); };
+  const sw = $("#swapbtn"); if (sw) sw.onclick = () => { R.swap = !R.swap; R.opened = {}; renderRun(); };
+  $$("details.fold").forEach(el => el.addEventListener("toggle", () => { R.open[el.dataset.foldId] = el.open; const x = el.querySelector(".fx"); if (x) x.textContent = el.open ? "Hide" : "Show"; }));
+  $$("details.dl").forEach(el => el.addEventListener("toggle", () => {
+    const i = +el.dataset.deal; R.opened = R.opened || {};
+    if (el.open && !R.opened[i]) { R.opened[i] = true; el.querySelector(".dlbody").innerHTML = dealRowHtml(curRun(), i); }
+  }));
 }
 
 function toCsv(D) {
@@ -1069,6 +1282,10 @@ async function pageSettings() {
       <p>${st.ben_folder ? `<span class="green"><b>Found Ben at ${esc(st.ben_folder)}</b></span>` : `<span class="red"><b>Ben not found.</b></span> Bidding experiments need Ben; "How good are these hands?" works without it.`}</p>
       ${st.ben_error ? `<div class="errbox">${esc(st.ben_error)}</div>` : ""}
       <p class="small">Ben status: ${esc(st.ben_state)}. Ben wakes up (loads) the first time you run a bidding experiment, which takes 10-60 seconds; after that it stays awake until you close the app.</p></div>
+    <div class="card"><h3>Speed</h3>
+      <p class="small">The ParLab can bid and solve several deals at once, one per processor core. More cores = faster runs, but each one uses about 0.8 GB of memory while Ben is loaded. Your computer has <b>${s.cpu_count}</b> cores.</p>
+      <label class="f">Processor cores to use<select id="cores">${Array.from({length: s.cpu_count}, (_, i) => i + 1).map(n => `<option value="${n}" ${n === s.cores_now ? "selected" : ""}>${n}${n === s.cores_default ? " (recommended)" : ""}</option>`).join("")}</select></label>
+      <p class="hint">Same seed = same deals, whatever you choose here. If your computer struggles, pick fewer.</p></div>
     <div class="card"><h3>About you</h3>
       <label class="f">Your name (goes on feedback)<input type="text" id="yname" value="${esc(s.your_name)}"></label>
       <label class="f" style="margin-top:10px">Feedback email (optional: where feedback is sent)<input type="text" id="fmail" value="${esc(s.feedback_email)}" placeholder="the person who sent you The ParLab"></label>
@@ -1080,48 +1297,67 @@ async function pageSettings() {
   </div>
   <p style="margin-top:20px"><button class="btn go" type="button" id="saveset">Save settings</button></p>`;
   $("#saveset").onclick = async () => {
-    try { const r = await api("settings", {body: {ben_folder: $("#benf").value, your_name: $("#yname").value, feedback_email: $("#fmail").value, github_repo: $("#grepo").value}});
+    try { const r = await api("settings", {body: {ben_folder: $("#benf").value, your_name: $("#yname").value, feedback_email: $("#fmail").value, github_repo: $("#grepo").value, cores: $("#cores").value}});
       toast(r.ben_folder ? "Saved. Ben found!" : "Saved, but I still can't find Ben in that folder", 4000); await refreshStatus(); pageSettings(); }
     catch (e) { toast(e.message, 5000); }
   };
 }
 
 // =================================================================== FEEDBACK
-$("#fbbtn").addEventListener("click", async () => {
+async function pageAbout(anchor) {
   const s = await api("settings").catch(() => ({}));
-  const exp = S.exp && location.hash.match(/^#\/(new|exp)/) ? S.exp : null;
-  openModal(`<div class="hand">tell me what you think</div><h2 style="margin:4px 0 12px">Feedback</h2>
-    <p class="small">Bugs, confusing bits, ideas, results that look wrong: all welcome.</p>
-    <div class="chips" id="fbtype">${["Something's broken", "Confusing", "Idea", "Result looks wrong", "Other"].map((t, i) => `<button type="button" class="chip ${i === 0 ? "on" : ""}">${t}</button>`).join("")}</div>
-    <label class="f" style="margin-top:12px">What happened, or what would you like?<textarea id="fbmsg" style="min-height:120px" placeholder="What were you trying to do? What did you expect? What happened instead?"></textarea></label>
-    <label class="f" style="margin-top:10px">Your name<input type="text" id="fbname" value="${esc(s.your_name || "")}"></label>
-    ${exp ? `<label class="chk" style="margin-top:10px"><input type="checkbox" id="fbexp" checked><span>Include this experiment's settings (so it can be reproduced)</span></label>` : ""}
-    <div class="chips" style="margin-top:16px">
-      <button class="btn go" type="button" id="fbgh">Send via GitHub</button>
-      ${s.feedback_email ? `<button class="btn" type="button" id="fbmail">Send by email</button>` : ""}
-      <button class="btn" type="button" id="fbcopy">Copy the text</button></div>
-    <p class="hint">GitHub opens a page with your feedback filled in; you'll need a (free) GitHub account to post it. No account? Copy the text and send it however you like. A copy is also saved in the data\\feedback folder.</p>`);
+  const st = S.status || {};
+  app.innerHTML = `
+  <section class="hero2" style="margin-top:10px"><h1 style="font-size:clamp(40px,6vw,76px)">About<br>The ParLab</h1>
+    <div class="sub">A free bridge lab that runs on your own computer. Made by Prajjwal, Scottish internationalist, with a lot of help from the open-source tools below.</div></section>
+  <section class="grid2 sec">
+    <div class="card"><div class="hand">what it is</div>
+      <p>The ParLab settles bidding arguments with evidence. It deals hands that fit a situation, lets a bridge robot bid them for each call you're comparing, scores everything double dummy and shows which call wins, and when.</p>
+      <p>It's a hobby project, built to answer questions like "do preempts gain more than they cost?". Results are evidence, not proof: see <a href="#/help/read">reading the results</a>.</p>
+      <p class="small muted">Version ${esc(st.version || "")} \u00b7 everything stays on your computer; nothing is uploaded.</p></div>
+    <div class="card" id="feedback"><div class="hand">tell me what you think</div><h2 style="margin:4px 0 8px">Feedback</h2>
+      <p class="small">Bugs, confusing bits, ideas, results that look wrong: all welcome.</p>
+      <div class="chips" id="fbtype">${["Something's broken", "Confusing", "Idea", "Result looks wrong", "Other"].map((t, i) => `<button type="button" class="chip ${i === 0 ? "on" : ""}">${t}</button>`).join("")}</div>
+      <label class="f" style="margin-top:12px">What happened, or what would you like?<textarea id="fbmsg" style="min-height:110px" placeholder="What were you trying to do? What did you expect? What happened instead?"></textarea></label>
+      <label class="f" style="margin-top:10px">Your name<input type="text" id="fbname" value="${esc(s.your_name || "")}"></label>
+      ${S.exp ? `<label class="chk" style="margin-top:10px"><input type="checkbox" id="fbexp" checked><span>Attach the experiment I last opened ("${esc(S.exp.name || "untitled")}") so it can be reproduced</span></label>` : ""}
+      <div class="chips" style="margin-top:14px"><button class="btn go" type="button" id="fbgh">Send via GitHub</button>
+        ${s.feedback_email ? `<button class="btn" type="button" id="fbmail">Send by email</button>` : ""}<button class="btn" type="button" id="fbcopy">Copy the text</button></div>
+      <p class="hint">GitHub opens a page with your feedback filled in (a free GitHub account is needed to post it). No account? Copy the text and send it however you like.</p></div>
+  </section>
+  <section class="sec"><div class="sec-head"><h2>Credits</h2><span class="muted">the ParLab stands on these shoulders</span></div>
+    <div class="grid2">
+      ${[["Ben", "https://github.com/lorserker/ben", "The bridge robot that does all the bidding. Neural networks by Lorand Dali and contributors. GPL-3.0 licence. You download Ben separately; The ParLab only talks to it."],
+        ["GIB system notes (BBO)", "https://www.bridgebase.com/doc/gib_system_notes.php", "Ben's standard model learned its bidding from hands bid by GIB, Bridge Base Online's robot, so it plays GIB's 2/1 system. See <a href=\"#/help/ben\">How Ben bids</a>."],
+        ["endplay", "https://github.com/dominicprice/endplay", "Python bridge library by Dominic Price (MIT licence). Used for double dummy tables and par scores."],
+        ["DDS double dummy solver", "https://github.com/dds-bridge/dds", "By Bo Haglund and Soren Hein (Apache 2.0). The engine inside endplay that works out tricks with all four hands face up."],
+        ["ONNX Runtime and TensorFlow", "https://onnxruntime.ai", "Run Ben's neural networks on your computer."],
+        ["Python", "https://www.python.org", "The ParLab's engine and its small local web server."],
+        ["Bricolage Grotesque and Caveat", "https://fonts.google.com", "Typefaces from Google Fonts (SIL Open Font Licence)."],
+        ["Claude", "https://www.anthropic.com/claude", "Anthropic's AI assistant helped write and test the code."]].map(([n, u, d]) => `<div class="card flat"><h3><a href="${u}" target="_blank" rel="noopener">${esc(n)}</a></h3><p class="small" style="margin:6px 0 0">${d}</p></div>`).join("")}
+    </div></section>`;
   $$("#fbtype .chip").forEach(c => c.onclick = () => { $$("#fbtype .chip").forEach(x => x.classList.remove("on")); c.classList.add("on"); });
   const build = () => {
     const type = $("#fbtype .chip.on").textContent, msg = $("#fbmsg").value.trim(), name = $("#fbname").value.trim();
-    let body = `**Type:** ${type}\n**From:** ${name || "anonymous"}\n**Page:** ${location.hash}\n**App:** ${S.status?.version || "?"} (Python ${S.status?.python || "?"}, Ben: ${S.status?.ben_state || "?"})\n\n${msg}\n`;
-    if (exp && $("#fbexp")?.checked) { const j = JSON.stringify(Object.assign({}, exp, {id: undefined})); body += `\n<details><summary>Experiment settings</summary>\n\n\`\`\`json\n${j.length > 5000 ? j.slice(0, 5000) + "..." : j}\n\`\`\`\n</details>\n`; }
+    let body = `**Type:** ${type}\n**From:** ${name || "anonymous"}\n**App:** ${st.version || "?"} (Python ${st.python || "?"}, Ben: ${st.ben_state || "?"})\n\n${msg}\n`;
+    if (S.exp && $("#fbexp")?.checked) { const j = JSON.stringify(Object.assign({}, S.exp, {id: undefined})); body += `\n<details><summary>Experiment settings</summary>\n\n\`\`\`json\n${j.length > 5000 ? j.slice(0, 5000) + "..." : j}\n\`\`\`\n</details>\n`; }
     return {type, msg, name, title: `[${type}] ${msg.split("\n")[0].slice(0, 70) || "Feedback"}`, body};
   };
   const saveLocal = async fb => { await api("feedback", {body: fb}).catch(() => { }); };
   $("#fbgh").onclick = async () => { const fb = build(); if (!fb.msg) return toast("Write something first"); await saveLocal(fb);
-    window.open(`https://github.com/${s.github_repo || "prajjwal-mayur/The-ParLab"}/issues/new?title=${encodeURIComponent(fb.title)}&body=${encodeURIComponent(fb.body)}`, "_blank"); closeModal(); toast("Thanks!"); };
+    window.open(`https://github.com/${s.github_repo || "prajjwal-mayur/The-ParLab"}/issues/new?title=${encodeURIComponent(fb.title)}&body=${encodeURIComponent(fb.body)}`, "_blank"); toast("Thanks!"); };
   if ($("#fbmail")) $("#fbmail").onclick = async () => { const fb = build(); if (!fb.msg) return toast("Write something first"); await saveLocal(fb);
-    location.href = `mailto:${s.feedback_email}?subject=${encodeURIComponent("The ParLab: " + fb.title)}&body=${encodeURIComponent(fb.body)}`; closeModal(); };
+    location.href = `mailto:${s.feedback_email}?subject=${encodeURIComponent("The ParLab: " + fb.title)}&body=${encodeURIComponent(fb.body)}`; };
   $("#fbcopy").onclick = async () => { const fb = build(); if (!fb.msg) return toast("Write something first"); await saveLocal(fb);
     try { await navigator.clipboard.writeText(fb.title + "\n\n" + fb.body); toast("Copied - paste it into an email or message"); } catch (e) { toast("Couldn't copy - select the text yourself"); } };
-});
+  if (anchor) setTimeout(() => $("#" + anchor)?.scrollIntoView({behavior: "smooth"}), 50);
+}
 
 // =================================================================== HELP
 function pageHelp(anchor) {
   app.innerHTML = `<div class="help">
   <div class="sec-head" style="margin-top:16px"><h1 style="font-size:56px">How it works</h1></div>
-  <div class="toc">${[["start", "Getting started"], ["three", "The three questions"], ["walk", "Walkthrough: open 3\u2663 in 3rd seat?"], ["conditions", "Describing hands"], ["bencheck", "Ben's check"], ["sweep", "Seats & vulnerability"], ["read", "Reading the results"], ["share", "Saving & sharing"], ["faq", "FAQ"]].map(([a, t]) => `<a class="chip" href="#/help/${a}">${t}</a>`).join("")}</div>
+  <div class="toc">${[["start", "Getting started"], ["three", "The three questions"], ["walk", "Walkthrough: open 3\u2663 in 3rd seat?"], ["conditions", "Describing hands"], ["bencheck", "Ben's check"], ["sweep", "Seats & vulnerability"], ["read", "Reading the results"], ["ben", "How Ben bids"], ["share", "Saving & sharing"], ["faq", "FAQ"]].map(([a, t]) => `<a class="chip" href="#/help/${a}">${t}</a>`).join("")}</div>
 
   <div class="card" id="h-start"><h2>Getting started</h2>
     <p>The ParLab answers bidding questions by <b>simulation</b>. You describe a situation: your seat, the vulnerability, the auction so far, your hand (exact cards or a description), and what the other players' calls tell you. The ParLab then:</p>
@@ -1140,7 +1376,7 @@ function pageHelp(anchor) {
     <ol>
       <li>On the home page, click <b>Which call is better?</b></li>
       <li>Name it, e.g. "3\u2663 in 3rd seat with Kxx.KQJxxxx".</li>
-      <li><b>The table:</b> click <b>3rd seat</b> and the vulnerability. The auction now shows Partner and RHO with Pass already filled in, and a <b>?</b> for you.</li>
+      <li><b>The table:</b> click <b>3rd seat</b> and the vulnerability. The auction now shows Partner and RHO with Pass already filled in, and a <b>?</b> for you. To change a call, use its two boxes: the first is the level (or Pass, X, XX), the second the suit.</li>
       <li>Both of their descriptions are filled in as "Passed (no opening bid)". Adjust them if your partnership opens lighter or preempts differently.</li>
       <li><b>Your options:</b> click 3\u2663 and Pass in the bid box. Make Pass the baseline if you like (the arrow).</li>
       <li><b>Your hand:</b> under You, choose <b>Exact cards</b> and type it, e.g. <span class="code">xx.x.Kxx.KQJxxxx</span> (x = any small card).</li>
@@ -1185,19 +1421,45 @@ function pageHelp(anchor) {
       <li><b>Slice the deals</b>: group by any feature of your hand, partner's or the opponents' and see the swing in each group. Click a row to list those deals.</li>
       <li><b>The deals</b>: each deal with all four hands, every auction Ben produced and the score. Sort by biggest gains or losses to see what drives the result.</li></ul></div>
 
+
+  <div class="card" id="h-ben"><h2>How Ben bids</h2>
+    <p>Partner and the opponents in every simulation bid like <b>Ben</b>. Ben can be trained to play any system; the standard model used here was trained on hands bid by <b>GIB</b>, the robot on Bridge Base Online, so it plays GIB's system. This is the convention card published with Ben.</p>
+    <div class="sysgrid" style="margin-top:12px">
+      <div class="card flat cream"><h3>General approach</h3><p style="margin:6px 0 0"><b>2/1 game forcing.</b></p>
+        <h3 style="margin-top:14px">No-trump openings</h3><table class="t" style="margin-top:6px"><tbody>
+        <tr><td>1NT</td><td style="text-align:left">15-17</td></tr><tr><td>2NT</td><td style="text-align:left">20-21</td></tr><tr><td>3NT</td><td style="text-align:left">24+</td></tr></tbody></table></div>
+      <div class="card flat cream"><h3>Suit openings</h3><table class="t" style="margin-top:6px"><tbody>
+        <tr><td>1\u2663</td><td style="text-align:left">3+ clubs</td></tr>
+        <tr><td>1\u2666</td><td style="text-align:left">4+ diamonds (except with exactly 4=4=3=2)</td></tr>
+        <tr><td>2\u2663</td><td style="text-align:left">forcing (strong)</td></tr>
+        <tr><td>2\u2666 / 2\u2665 / 2\u2660</td><td style="text-align:left">weak twos</td></tr></tbody></table></div>
+      <div class="card flat cream"><h3>Conventions</h3><ul style="padding-left:18px;margin:6px 0 0;columns:2;column-gap:18px">
+        ${["Forcing 1NT", "Strong jump shifts", "New minor forcing", "4th suit forcing", "Jacoby 2NT", "Splinters", "Support X and XX", "Michaels cue-bid", "Unusual NT", "Stayman", "Transfers", "Texas", "Smolen", "Cappelletti", "Soloway jump shift", "Reverse Drury"].map(c => `<li>${c}</li>`).join("")}</ul></div>
+      <div class="card flat cream"><h3>Style</h3><ul style="padding-left:18px;margin:6px 0 0">
+        <li>Minimum requirements for opening, weak twos, preempts and overcalls are quite conservative and rather old-school.</li>
+        <li>Competes quite aggressively.</li>
+        <li>Slam auctions are weird.</li></ul></div>
+    </div>
+    <h3 style="margin-top:16px">What that means for a simulation</h3>
+    <ul><li>Partner and both opponents all play this system, whatever you and your partner play. Your own calls are the ones you choose to compare.</li>
+      <li>When you describe what an earlier call shows, describe it the way Ben plays it, or leave <b>Ben must agree with the earlier calls</b> switched on.</li>
+      <li>Fast mode uses Ben's neural network directly. Full mode lets him simulate before close decisions, which is closer to how he bids online.</li></ul>
+    <p class="small muted">Sources: <a href="https://github.com/lorserker/ben/blob/main/convention_card.md" target="_blank" rel="noopener">Ben's convention card</a> and the <a href="https://www.bridgebase.com/doc/gib_system_notes.php" target="_blank" rel="noopener">GIB system notes on BBO</a>, which have the full detail.</p></div>
   <div class="card" id="h-share"><h2>Saving and sharing</h2>
     <ul><li>Experiments save under the name you give them. Each time you press <b>Run</b> you can name the run; all runs are kept under the experiment and on the <b>Results</b> page, with your notes.</li>
       <li><b>Duplicate</b> an experiment to try a variation without losing the original.</li>
-      <li><b>Export</b> saves an experiment as a small <span class="code">.parlab.json</span> file. Send it to a friend; they click <b>Import an experiment</b> on the home page. With the same seed they get exactly the same deals.</li>
-      <li>On a results page you can download every deal as a spreadsheet (CSV, opens in Excel), save the whole run, or print it to PDF.</li>
+      <li><b>Export</b> (on each experiment tile on the Lab page, and at the top of every experiment) saves it as a small <span class="code">.parlab.json</span> file in your Downloads folder. Send it to a friend; they click <b>Import an experiment</b> on the Lab page and pick the file. With the same seed they get exactly the same deals.</li>
+      <li>On a results page, <b>Download Excel report</b> gives a branded workbook: a summary sheet, every deal with its auctions written out, and every auction as a bidding table. There's also a plain CSV, the whole run as a file, and Print / PDF.</li>
+      <li>On the <b>Results</b> page, make <b>folders</b> with broad titles ("Preempts", "Club night") and move runs into them. Every run can be renamed or deleted there too.</li>
       <li>Everything lives in the <span class="code">data</span> folder inside the ParLab folder.</li></ul></div>
 
   <div class="card" id="h-faq"><h2>FAQ</h2>
     <p><b>Why is Ben's choice line sometimes identical to one of my calls?</b> Because Ben would have made that call. The "Left to choose, Ben bids" line shows how often.</p>
-    <p><b>The run is slow.</b> Rare conditions take many random deals to find one that fits (the Check button tells you how many), and Ben's check throws more away. Fast mode is plenty for most questions.</p>
+    <p><b>The run is slow.</b> Most of the time goes on the double dummy solver, not Ben. Under Settings &rarr; Speed, use more processor cores. Rare conditions also take many random deals to find one that fits (the Check button tells you how many), and Ben's check throws more away. Fast mode is plenty for most questions.</p>
     <p><b>"I couldn't find deals that fit".</b> Your conditions contradict each other or are extremely rare. Press Check to test them, and loosen them.</p>
-    <p><b>Does Ben play my system?</b> No: Ben plays a 2/1-style system it learned from robot games. Partner's and the opponents' later calls follow Ben's style, not your partnership's.</p>
-    <p><b>Something looks wrong.</b> Please use the <b>Feedback</b> button: it can attach your experiment so the problem can be reproduced.</p></div>
+    <p><b>Does Ben play my system?</b> No: he plays GIB's 2/1 system (see <a href="#/help/ben">How Ben bids</a>). Partner's and the opponents' calls follow it, not your partnership's.</p>
+    <p><b>The top-right pill says Ben is offline.</b> Click it: it walks you through getting him online.</p>
+    <p><b>Something looks wrong.</b> Please use <a href="#/about/feedback">Send feedback</a> (bottom of every page): it can attach your experiment so the problem can be reproduced.</p></div>
   </div>`;
   if (anchor) setTimeout(() => $("#h-" + anchor)?.scrollIntoView({behavior: "smooth"}), 50);
 }
