@@ -12,7 +12,9 @@ import os, sys, json, time, threading, queue, random, re, traceback, webbrowser,
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
-VERSION = "2.0 (web)"
+VERSION = "2.2 (web)"
+# Where feedback emails go by default (people can still change it under Settings). Fill in once the domain exists.
+DEFAULT_FEEDBACK_EMAIL = ""
 HERE = os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.join(HERE, "web")
 DATA = os.path.join(HERE, "data")
@@ -20,6 +22,7 @@ EXP_DIR = os.path.join(DATA, "experiments")
 RUN_DIR = os.path.join(DATA, "runs")
 FB_DIR = os.path.join(DATA, "feedback")
 SETTINGS = os.path.join(DATA, "settings.json")
+FOLDERS = os.path.join(DATA, "folders.json")
 EXAMPLES = os.path.join(HERE, "examples")
 for d in (DATA, EXP_DIR, RUN_DIR, FB_DIR):
     os.makedirs(d, exist_ok=True)
@@ -80,7 +83,8 @@ def load_settings():
                 pass
     s.setdefault("ben_folder", "")
     s.setdefault("your_name", "")
-    s.setdefault("feedback_email", "")
+    if not s.get("feedback_email"):
+        s["feedback_email"] = DEFAULT_FEEDBACK_EMAIL
     s.setdefault("github_repo", "prajjwal-mayur/The-ParLab")
     return s
 
@@ -95,6 +99,7 @@ def list_experiments():
                 continue
             mine = [r for r in runs if r["exp_id"] == e.get("id")]
             out.append({"id": e.get("id"), "name": e.get("name"), "kind": e.get("kind", "duel"),
+                        "example": bool(e.get("example")) or e.get("id") in example_ids(),
                         "notes": e.get("notes", ""), "updated": e.get("updated", 0), "tags": e.get("tags", ""),
                         "runs": len(mine), "last_run": mine[0] if mine else None})
     out.sort(key=lambda x: -(x["updated"] or 0))
@@ -113,16 +118,53 @@ def list_runs(exp_id=None):
     return out
 
 
+OBSOLETE_EXAMPLES = ["example-1s-or-2s-overcall"]
+
+
+def example_ids():
+    try:
+        return {fn[:-5] for fn in os.listdir(EXAMPLES) if fn.endswith(".json")}
+    except FileNotFoundError:
+        return set()
+
+
+def refresh_summaries():
+    """Older runs: rewrite their one-line summary in the current wording."""
+    for m in list_runs():
+        if m.get("sv") == 2:
+            continue
+        r = read_json(os.path.join(RUN_DIR, m["id"] + ".json"))
+        if r:
+            m["summary"] = quick_summary(r)
+        m["sv"] = 2
+        write_json(os.path.join(RUN_DIR, m["id"] + ".meta.json"), m)
+
+
 def seed_examples():
-    """Copy the example experiments in on first start."""
-    if os.listdir(EXP_DIR) or not os.path.isdir(EXAMPLES):
+    """Copy the example experiments in on first start; tidy away examples that were dropped."""
+    first = not os.listdir(EXP_DIR)
+    runs = {m["exp_id"] for m in list_runs()}
+    for eid in OBSOLETE_EXAMPLES:
+        p = os.path.join(EXP_DIR, eid + ".json")
+        if os.path.exists(p) and eid not in runs:
+            os.remove(p)
+    if not first or not os.path.isdir(EXAMPLES):
         return
     for fn in sorted(os.listdir(EXAMPLES)):
         if fn.endswith(".json"):
             e = read_json(os.path.join(EXAMPLES, fn))
             if e:
                 e["updated"] = time.time()
+                e["example"] = True
                 write_json(os.path.join(EXP_DIR, e["id"] + ".json"), e)
+
+
+def load_folders():
+    return (read_json(FOLDERS, {}) or {}).get("folders", [])
+
+
+def save_folders(fs):
+    write_json(FOLDERS, {"folders": fs})
 
 
 # ====================================================================== the worker (runs one job at a time)
@@ -132,26 +174,44 @@ BEN = {"obj": None, "state": "not loaded", "error": ""}
 LOCK = threading.Lock()
 
 
-def get_ben(run):
+def ben_key(run):
     s = load_settings()
     folder = E.find_ben_folder(s.get("ben_folder"), HERE)
     if not folder:
-        raise E.ParLabError("I can't find Ben. Open Settings (top right) and type the folder where you put Ben "
-                            "- the one containing 'src' and 'models', e.g. D:\\ben. Experiments of the type "
-                            "'What can we make?' don't need Ben.")
-    key = (folder, run.get("mode", "nn"), int(run.get("samples", 100)), int(run.get("threads", 1)),
-           bool(run.get("bba", False)))
-    if BEN["obj"] is not None and BEN["obj"].key == key:
-        return BEN["obj"]
-    BEN["state"] = "loading"
+        raise E.ParLabError("I can't find Ben. Click the Ben pill at the top right: it explains how to get him "
+                            "and where to tell me his folder. Experiments of the type 'How good are these hands?' "
+                            "don't need Ben.")
+    return (folder, run.get("mode", "nn"), int(run.get("samples", 100)), int(run.get("threads", 1)),
+            bool(run.get("bba", False)))
+
+
+def cores_setting():
     try:
-        BEN["obj"] = None
-        BEN["obj"] = E.Ben(*key)          # Ben works from inside its own src folder; all our paths are absolute
-        BEN["state"], BEN["error"] = "ready", ""
-    except Exception as e:
-        BEN["state"], BEN["error"] = "error", str(e)
-        raise
-    return BEN["obj"]
+        n = int(load_settings().get("cores") or 0)
+    except (TypeError, ValueError):
+        n = 0
+    return max(1, min(n or default_cores(), os.cpu_count() or 1))
+
+
+def default_cores():
+    return max(1, min((os.cpu_count() or 2) - 1, 4))
+
+
+STOP = None
+POOL = {"pool": None, "n": 0}
+
+
+def get_pool(n):
+    """Worker processes, kept alive between runs so each loads Ben only once."""
+    import multiprocessing as mp
+    if POOL["pool"] is not None and POOL["n"] == n:
+        return POOL["pool"]
+    if POOL["pool"] is not None:
+        POOL["pool"].terminate()
+    ctx = mp.get_context("spawn")
+    POOL["pool"] = ctx.Pool(n, initializer=E.worker_init, initargs=(STOP, HERE))
+    POOL["n"] = n
+    return POOL["pool"]
 
 
 def worker():
@@ -163,6 +223,8 @@ def worker():
         exp = job["exp"]
         job["status"] = "running"
         job["started"] = time.time()
+        STOP.clear()
+        key = None
         result = {"id": jid, "exp_id": exp["id"], "name": job["name"], "exp_name": exp["name"], "kind": exp.get("kind"),
                   "experiment": exp, "started": job["started"], "app_version": VERSION, "runs": []}
         try:
@@ -170,33 +232,55 @@ def worker():
                 raise E.ParLabError("The double dummy solver (endplay) isn't installed. In a command prompt run: "
                                     "py -3.12 -m pip install endplay")
             plans = E.validate(exp)
-            ben = None
-            if exp.get("kind") != "dd":
-                job["phase"] = "Waking Ben up (first run takes 10-60 seconds)..."
-                ben = get_ben(exp.get("run", {}))
-            seed = int(exp.get("run", {}).get("seed", 1))
+            key = ben_key(exp.get("run", {})) if exp.get("kind") != "dd" else None
             n = int(exp.get("run", {}).get("deals", 200))
+            cores = cores_setting()
+            job["cores"] = cores
+            if key and BEN["state"] != "ready":
+                BEN["state"] = "loading"
+                job["phase"] = "Waking Ben up (the first run takes 10-60 seconds)..."
             for i, pl in enumerate(plans):
                 if job["stop"]:
                     break
-                job["phase"] = f"{pl.label} ({i + 1} of {len(plans)})"
+                job["phase"] = (job["phase"] if BEN["state"] == "loading" else "") or f"{pl.label} ({i + 1} of {len(plans)})"
                 job["current"] = {"index": i, "label": pl.label, "done": 0, "of": n}
-
-                def prog(done, info, i=i):
-                    job["current"] = {"index": i, "label": pl.label, "done": done, "of": n, **info}
+                blocks = E.blocks_for(exp, i, key)
+                if cores > 1 and len(blocks) > 1:
+                    it = get_pool(cores).imap(E.run_block, blocks)
+                else:
+                    E.worker_init(STOP, HERE)
+                    it = (E.run_block(b) for b in blocks)
+                parts, t0 = [], time.time()
+                for part in it:
+                    if part:
+                        parts.append(part)
+                    if key:
+                        BEN["state"], BEN["error"] = "ready", ""
+                    job["phase"] = f"{pl.label} ({i + 1} of {len(plans)})"
+                    done = sum(len(p["deals"]) for p in parts)
+                    merged_deals = [d for p in parts for d in p["deals"]]
+                    job["current"] = {"index": i, "label": pl.label, "done": done, "of": n,
+                                      "tries": sum(p["tries"] * len(p["deals"]) for p in parts) / max(1, done),
+                                      "ben_rejected": sum(p["ben_rejected"] for p in parts),
+                                      "elapsed": time.time() - t0,
+                                      "live": E.summarise_live(merged_deals, pl.lines) if pl.lines else {}}
                     job["done_total"] = i * n + done
-
-                rng = random.Random(seed * 1000 + i)
-                r = E.run_plan(pl, exp, ben, rng, prog, lambda: job["stop"])
-                result["runs"].append(r)
-                job["done_total"] = (i + 1) * n if not job["stop"] else job.get("done_total", 0)
+                r = E.merge_blocks(parts)
+                if r:
+                    r["elapsed"] = round(time.time() - t0, 1)
+                    r["cores"] = cores
+                    result["runs"].append(r)
             job["status"] = "stopped" if job["stop"] else "done"
         except E.ParLabError as e:
             job["status"], job["error"] = "error", str(e)
+            if key and "Ben" in str(e):
+                BEN["state"], BEN["error"] = "error", str(e)
         except Exception as e:
             job["status"], job["error"] = "error", f"Something went wrong: {e}"
             job["trace"] = traceback.format_exc()
             print(job["trace"], flush=True)
+        if BEN["state"] == "loading":
+            BEN["state"] = "not loaded"
         result["finished"] = time.time()
         result["status"] = job["status"]
         result["error"] = job.get("error", "")
@@ -206,6 +290,7 @@ def worker():
             meta["deals"] = sum(len(r["deals"]) for r in result["runs"])
             meta["runs"] = [r["label"] for r in result["runs"]]
             meta["summary"] = quick_summary(result)
+            meta["sv"] = 2
             write_json(os.path.join(RUN_DIR, jid + ".meta.json"), meta)
             job["saved"] = True
         job["finished"] = time.time()
@@ -221,7 +306,8 @@ def quick_summary(result):
         a, b = r["lines"][0], r["lines"][1]
         xs = [E.imp(d["lines"][b]["us"] - d["lines"][a]["us"]) for d in r["deals"]]
         m = sum(xs) / len(xs)
-        return f"{E.call_text(b)} vs {E.call_text(a)}: {m:+.2f} IMPs/board"
+        word = "gains" if m >= 0 else "loses"
+        return f"{E.call_text(b)} {word} {abs(m):.2f} IMPs/board against {E.call_text(a)} (baseline)"
     except Exception:
         return ""
 
@@ -315,6 +401,14 @@ class H(BaseHTTPRequestHandler):
             if parts[0] == "experiments" and len(parts) == 2:
                 os.remove(os.path.join(EXP_DIR, safe_id(parts[1]) + ".json"))
                 return self.send_json({"ok": True})
+            if parts[0] == "folders" and len(parts) == 2:
+                fid = parts[1]
+                save_folders([f for f in load_folders() if f["id"] != fid])
+                for m in list_runs():
+                    if m.get("folder") == fid:
+                        m["folder"] = ""
+                        write_json(os.path.join(RUN_DIR, m["id"] + ".meta.json"), m)
+                return self.send_json({"ok": True})
             if parts[0] == "runs" and len(parts) == 2:
                 rid = safe_id(parts[1])
                 for ext in (".json", ".meta.json"):
@@ -339,7 +433,13 @@ class H(BaseHTTPRequestHandler):
                                    "ben_folder": folder, "ben_state": BEN["state"], "ben_error": BEN["error"],
                                    "busy": busy, "python": platform.python_version()})
         if parts[0] == "settings":
-            return self.send_json(load_settings())
+            st = load_settings()
+            st["cpu_count"] = os.cpu_count() or 1
+            st["cores_default"] = default_cores()
+            st["cores_now"] = cores_setting()
+            return self.send_json(st)
+        if parts[0] == "folders":
+            return self.send_json(load_folders())
         if parts[0] == "patterns":
             return self.send_json({"patterns": E.PATTERNS, "rule_names": E.RULE_NAMES,
                                    "default_passed": E.DEFAULT_PASSED})
@@ -348,6 +448,29 @@ class H(BaseHTTPRequestHandler):
                 return self.send_json(list_experiments())
             e = read_json(os.path.join(EXP_DIR, safe_id(parts[1]) + ".json"))
             return self.send_json(e if e else {"error": "Not found"}, 200 if e else 404)
+        if parts[0] == "runs" and len(parts) == 3 and parts[2] == "xlsx":
+            r = read_json(os.path.join(RUN_DIR, safe_id(parts[1]) + ".json"))
+            if not r:
+                return self.send_json({"error": "Not found"}, 404)
+            try:
+                import parlab_excel
+                data = parlab_excel.build(r)
+            except ImportError:
+                raise E.ParLabError("Excel export needs one extra piece. Open Command Prompt and type:  "
+                                    "py -3.12 -m pip install openpyxl   then restart The ParLab.")
+            m = read_json(os.path.join(RUN_DIR, parts[1] + ".meta.json"), {}) or {}
+            raw = f"{r.get('exp_name', 'ParLab')} {m.get('name', '')}"
+            for a_, b_ in (("\u2660", "S"), ("\u2665", "H"), ("\u2666", "D"), ("\u2663", "C")):
+                raw = raw.replace(a_, b_)
+            name = re.sub(r"[^A-Za-z0-9 _-]+", "", raw).strip()
+            name = re.sub(r"\s+", "_", name)[:80] or "ParLab"
+            self.send_response(200)
+            self.send_header("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+            self.send_header("Content-Disposition", f'attachment; filename="{name}.xlsx"')
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
         if parts[0] == "runs":
             if len(parts) == 1:
                 return self.send_json(list_runs(q.get("exp", [None])[0]))
@@ -364,7 +487,7 @@ class H(BaseHTTPRequestHandler):
         parts = p.strip("/").split("/")
         if parts[0] == "settings":
             s = load_settings()
-            for k in ("ben_folder", "your_name", "feedback_email", "github_repo"):
+            for k in ("ben_folder", "your_name", "feedback_email", "github_repo", "cores"):
                 if k in b:
                     s[k] = str(b[k]).strip()
             write_json(SETTINGS, s)
@@ -396,6 +519,8 @@ class H(BaseHTTPRequestHandler):
             j = JOBS.get(parts[1])
             if j:
                 j["stop"] = True
+                if j["status"] == "running" and STOP is not None:
+                    STOP.set()
                 if j["status"] == "queued":
                     j["status"] = "stopped"
             return self.send_json({"ok": True})
@@ -404,10 +529,28 @@ class H(BaseHTTPRequestHandler):
             mp = os.path.join(RUN_DIR, rid + ".meta.json")
             m = read_json(mp)
             if m:
-                m["name"] = str(b.get("name", m["name"]))[:120]
+                m["name"] = (str(b.get("name", m["name"])).strip() or m["name"])[:120]
                 m["note"] = str(b.get("note", m.get("note", "")))[:2000]
+                if "folder" in b:
+                    m["folder"] = str(b["folder"] or "")
                 write_json(mp, m)
             return self.send_json({"ok": True})
+        if parts[0] == "folders":
+            fs = load_folders()
+            if len(parts) == 1:
+                name = str(b.get("name", "")).strip()[:80]
+                if not name:
+                    raise E.ParLabError("Give the folder a name.")
+                f = {"id": uuid.uuid4().hex[:10], "name": name}
+                fs.append(f)
+                save_folders(fs)
+                return self.send_json(f)
+            if len(parts) == 3 and parts[2] == "rename":
+                for f in fs:
+                    if f["id"] == parts[1]:
+                        f["name"] = str(b.get("name", f["name"])).strip()[:80] or f["name"]
+                save_folders(fs)
+                return self.send_json({"ok": True})
         if parts[0] == "feedback":
             fb = {"when": time.strftime("%Y-%m-%d %H:%M"), "app_version": VERSION, **b}
             fn = os.path.join(FB_DIR, time.strftime("%Y%m%d-%H%M%S") + ".json")
@@ -416,6 +559,7 @@ class H(BaseHTTPRequestHandler):
         if parts[0] == "import":
             e = b.get("experiment") or b
             e.pop("id", None)
+            e.pop("example", None)
             return self.send_json(self.save_experiment(e))
         self.send_json({"error": "Unknown request"}, 404)
 
@@ -437,7 +581,14 @@ class H(BaseHTTPRequestHandler):
 
 
 def main():
+    global STOP
+    import multiprocessing as mp
+    STOP = mp.get_context("spawn").Event()
     seed_examples()
+    try:
+        refresh_summaries()
+    except Exception:
+        traceback.print_exc()
     threading.Thread(target=worker, daemon=True).start()
     port = int(os.environ.get("PARLAB_PORT", "8765"))
     srv = None
@@ -464,6 +615,9 @@ def main():
         srv.serve_forever()
     except KeyboardInterrupt:
         print("Stopped.")
+    finally:
+        if POOL["pool"] is not None:
+            POOL["pool"].terminate()
 
 
 if __name__ == "__main__":
