@@ -15,18 +15,26 @@
     <svg width="40" height="40" viewBox="0 0 44 44" aria-hidden="true"><path d="M22 4C30 14 40 18 40 27a9 9 0 0 1-16 5.5c.5 3 1.5 5 4 7.5H16c2.5-2.5 3.5-4.5 4-7.5A9 9 0 0 1 4 27c0-9 10-13 18-23Z" fill="#1B1030"/><circle cx="16" cy="25" r="5" fill="#FFD23F" stroke="#FF4D8D" stroke-width="2"/><circle cx="28" cy="25" r="5" fill="#FFD23F" stroke="#FF4D8D" stroke-width="2"/><circle cx="17" cy="26" r="1.8" fill="#1B1030"/><circle cx="27" cy="26" r="1.8" fill="#1B1030"/></svg>
     <span>The ParLab</span>
   </a>
-  <nav>
-    <a href="#/">Lab</a>
-    <a href="#/runs">Results</a>
-    <a href="#/help">How it works</a>
-    <a href="#/settings">Settings</a>
-    <button id="fbbtn" class="fb-nav" type="button">Feedback</button>
-    <span id="benpill" class="pill" title="Ben status">…</span>
+  <nav aria-label="Main">
+    <a href="#/" data-nav="lab">Lab</a>
+    <a href="#/runs" data-nav="runs">Results</a>
+    <a href="#/help" data-nav="help">Guide</a>
+    <a href="#/about" data-nav="about">About</a>
+    <a href="#/settings" data-nav="settings" class="navicon" title="Settings" aria-label="Settings"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6-2-3.4-2.5 1a7.5 7.5 0 0 0-1.7-1L14.9 3.5h-4L10.5 6a7.5 7.5 0 0 0-1.7 1l-2.5-1-2 3.4L6.5 11a7.6 7.6 0 0 0 0 2l-2.1 1.6 2 3.4 2.5-1c.5.4 1.1.7 1.7 1l.4 2.5h4l.4-2.5c.6-.3 1.2-.6 1.7-1l2.5 1 2-3.4L19.4 13ZM12.9 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Z"/></svg></a>
+    <button id="benpill" class="pill" type="button" title="Ben status - click for help">…</button>
   </nav>
 </header>
 <div id="jobbar"></div>
 <main id="app"><p class="loading">Loading…</p></main>
+<footer class="foot">
+  <span>The ParLab <span id="ver"></span></span>
+  <a href="#/help">Guide</a>
+  <a href="#/help/ben">How Ben bids</a>
+  <a href="#/about">About &amp; credits</a>
+  <a href="#/about/feedback">Send feedback</a>
+</footer>
 <div id="modal" class="modal" hidden><div class="modal-box" role="dialog" aria-modal="true"><button class="modal-x" type="button" aria-label="Close">&times;</button><div id="modal-body"></div></div></div>
+<div id="tipbox" class="tipbox" role="tooltip" hidden></div>
 <div id="toast" class="toast" hidden></div>
 <script src="app.js"></script>
 </body>
