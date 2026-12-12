@@ -73,7 +73,7 @@ function download(name, text, type = "text/plain") {
   a.href = URL.createObjectURL(new Blob([text], {type}));
   a.download = name; document.body.appendChild(a); a.click(); a.remove();
 }
-const fileSafe = s => String(s).replace(/[^A-Za-z0-9 _-]+/g, "").trim().replace(/\s+/g, "_").slice(0, 60) || "parlab";
+const fileSafe = s => String(s).replace(/\u2660/g, "S").replace(/\u2665/g, "H").replace(/\u2666/g, "D").replace(/\u2663/g, "C").replace(/[^A-Za-z0-9 _-]+/g, "").trim().replace(/\s+/g, "_").slice(0, 60) || "parlab";
 
 // =================================================================== bridge basics
 const SUITS = "SHDC", SYM = {S: "\u2660", H: "\u2665", D: "\u2666", C: "\u2663", N: "NT"};
@@ -341,13 +341,14 @@ async function pageHome() {
   const [exps, settings] = await Promise.all([api("experiments"), api("settings")]);
   S.settings = settings;
   const benMissing = S.status && !S.status.ben_folder;
-  const mine = exps.filter(e => !e.example), examples = exps.filter(e => e.example);
+  const korder = {dd: 0, duel: 1, hunt: 2};
+  const mine = exps.filter(e => !e.example), examples = exps.filter(e => e.example).sort((a, b) => korder[a.kind] - korder[b.kind] || a.name.localeCompare(b.name));
   const tile = e => `<div class="tile">
       <div><span class="kind ${KIND[e.kind]?.cls}">${esc(KIND[e.kind]?.short || e.kind)}</span></div>
       <a class="ttl" href="#/exp/${esc(e.id)}">${esc(e.name.replace(/^Example:\s*/, "").replace(/^./, c => c.toUpperCase()))}</a>
       ${e.notes ? `<div class="nt">${esc(e.notes)}</div>` : ""}
       <div class="ft"><span class="muted">${e.runs ? `${e.runs} run${e.runs > 1 ? "s" : ""}` : "Not run yet"}</span>
-        ${e.last_run ? `<a class="btn sm" href="#/run/${esc(e.last_run.id)}">Latest results</a>` : `<span class="btn sm" aria-hidden="true">Open</span>`}</div></div>`;
+        <span class="chips" style="gap:6px"><button type="button" class="btn sm" data-export="${esc(e.id)}" title="Save this experiment as a file you can send to someone">Export</button>${e.last_run ? `<a class="btn sm" href="#/run/${esc(e.last_run.id)}">Results</a>` : `<span class="btn sm" aria-hidden="true">Open</span>`}</span></div></div>`;
   app.innerHTML = `
   <section class="hero2">
     <h1>Deal. Bid.<br>Argue with maths.</h1>
@@ -355,14 +356,14 @@ async function pageHome() {
   </section>
   ${benMissing ? `<div class="errbox" style="margin-top:22px">Ben is offline, so only "How good are these hands?" will run. <a href="#" id="benfix">Get Ben online &rarr;</a></div>` : ""}
   <section class="picks">
-    <a class="pick pinkbg" style="transform:rotate(-1.5deg)" href="#/new/duel"><span class="ico">&#9878;</span>
+    <a class="pick lime" style="transform:rotate(-1.5deg)" href="#/new/dd"><span class="ico">&#9824;</span>
+      <span class="t">How good are these hands?</span><span class="d">Game and slam odds. No bidding, so it's quick.</span><span class="go">Count the tricks &rarr;</span></a>
+    <a class="pick pinkbg" style="transform:rotate(1deg)" href="#/new/duel"><span class="ico">&#9878;</span>
       <span class="t">Which call is better?</span><span class="d">Compare two or more calls on the same deals.</span><span class="go">Start a duel &rarr;</span></a>
-    <a class="pick skybg" style="transform:rotate(1deg)" href="#/new/hunt"><span class="ico">&#128269;</span>
-      <span class="t">Which hands should make a call?</span><span class="d">Sweep seats and vulnerability; find the hands that gain.</span><span class="go">Hunt for patterns &rarr;</span></a>
-    <a class="pick lime" style="transform:rotate(-0.5deg)" href="#/new/dd"><span class="ico">&#9824;</span>
-      <span class="t">How good are these hands?</span><span class="d">Game and slam odds. No bidding, no Ben needed.</span><span class="go">Count the tricks &rarr;</span></a>
+    <a class="pick skybg" style="transform:rotate(-0.5deg)" href="#/new/hunt"><span class="ico">&#128269;</span>
+      <span class="t">Which hands should make a call?</span><span class="d">Sweep seats and vulnerability; find the hands that gain. The longest runs.</span><span class="go">Hunt for patterns &rarr;</span></a>
   </section>
-  <div class="shelfhead"><h2>Your experiments</h2><label class="btn sm" style="cursor:pointer">Import<input type="file" accept=".json,application/json" id="importfile" hidden></label></div>
+  <div class="shelfhead"><h2>Your experiments</h2><span class="chips" style="align-items:center"><span class="small muted">Got a .parlab.json file from someone?</span><label class="btn sm" style="cursor:pointer">Import an experiment<input type="file" accept=".json,application/json" id="importfile" hidden></label></span></div>
   ${mine.length ? `<div class="tiles">${mine.map(tile).join("")}</div>` : `<p class="muted" style="margin:8px 0 0">None yet. Pick a question above, or open an example below.</p>`}
   ${examples.length ? `<div class="shelfhead"><h2>Examples to try</h2><span class="hand">ready to run</span></div><div class="tiles">${examples.map(tile).join("")}</div>` : ""}`;
   $("#importfile").addEventListener("change", async ev => {
@@ -374,6 +375,7 @@ async function pageHome() {
     } catch (err) { toast("Couldn't import that file: " + err.message, 5000); }
   });
   $("#benfix")?.addEventListener("click", ev => { ev.preventDefault(); benHelp(); });
+  $$("[data-export]").forEach(b => b.onclick = async ev => { ev.preventDefault(); ev.stopPropagation(); exportExperiment(await api("experiments/" + b.dataset.export)); });
 }
 
 // =================================================================== BUILDER
@@ -407,6 +409,8 @@ function renderBuilder() {
     </div>
     <label class="f" style="margin-top:10px">Notes (what are you trying to find out?)
       <textarea data-path="notes" placeholder="Anything you want to remember. It is saved with the experiment and shown with the results.">${esc(e.notes)}</textarea></label>
+    <div class="row" style="margin-top:10px;align-items:center;gap:10px"><div class="small muted" style="flex:1 1 300px">Share it: <b>Export</b> saves this experiment as a small file in your Downloads folder. Send it to a friend; they click <b>Import an experiment</b> on the Lab page and get exactly the same deals.</div>
+      <button type="button" class="btn sm" data-act="export" style="flex:0 0 auto">Export to a file</button></div>
     <div class="chips" style="margin-top:12px"><span class="small muted" style="align-self:center">Experiment type:</span>
       ${Object.entries(KIND).map(([kk, v]) => `<button type="button" class="chip ${kk === k ? "on" : ""}" data-act="kind" data-v="${kk}">${esc(v.name)}</button>`).join("")}</div>
   </div>
@@ -487,7 +491,7 @@ function renderBuilder() {
     <button type="button" class="btn go" data-act="run">Run &#9654;</button>
     <span class="spacer"></span>
     <button type="button" class="btn sm" data-act="dup">Duplicate</button>
-    <button type="button" class="btn sm" data-act="export">Export</button>
+    <button type="button" class="btn sm" data-act="export">Export to a file</button>
     ${e.id ? `<button type="button" class="btn sm" data-act="delete">Delete</button>` : ""}
     ${S.builderErr ? `<div class="err">${esc(S.builderErr)}</div>` : ""}
   </div>`;
@@ -680,7 +684,7 @@ app.addEventListener("click", async ev => {
     case "check": return doCheck();
     case "run": return doRun();
     case "dup": { const c = clone(e); delete c.id; delete c.example; c.name = (c.name || "Experiment").replace(/^Example:\s*/, "") + " (copy)"; history.pushState(null, "", "#/new/" + c.kind); S.lastHash = location.hash; pageBuilder(c); S.dirty = true; toast("Copied - change what you like, then Save"); return; }
-    case "export": download(fileSafe(e.name || "experiment") + ".parlab.json", JSON.stringify(Object.assign({}, e, {id: undefined}), null, 2), "application/json"); return;
+    case "export": exportExperiment(e); return;
     case "delete":
       if (!await confirmBox(`Delete the experiment <b>${esc(e.name)}</b>? Its saved results stay on the Results page.`)) return;
       await api("experiments/" + e.id, {method: "DELETE"}); S.dirty = false; location.hash = "#/"; return;
@@ -696,6 +700,11 @@ function applyPassSuggestions(e) {
   });
 }
 
+function exportExperiment(e) {
+  const c = Object.assign({}, e); delete c.id; delete c.example; delete c.created; delete c.updated;
+  download(fileSafe(c.name || "experiment") + ".parlab.json", JSON.stringify(c, null, 2), "application/json");
+  toast("Saved to your Downloads folder as a .parlab.json file", 4000);
+}
 function builderError(msg) { S.builderErr = msg; renderBuilder(); if (msg) toast(msg.length > 90 ? "Problem - see the message at the bottom" : msg, 4000); }
 async function saveExp(quiet) {
   const e = S.exp;
@@ -842,7 +851,7 @@ async function pageRun(id) {
   const data = await api("runs/" + id);
   const metas = await api("runs?exp=" + encodeURIComponent(data.exp_id)).catch(() => []);
   R.folders = await api("folders").catch(() => []);
-  R.swap = false;
+  R.swap = false; R.open = {}; R.opened = {};
   data.runs.forEach(r => r.deals.forEach(d => { d._pos = r.position; d._vul = r.vul; d._dealer = r.dealer; d._k = r.before.length; }));
   if (data.runs.length > 1) {
     const r0 = data.runs[0];
@@ -904,7 +913,7 @@ function renderRun() {
       <div class="noprint" style="flex:1 1 300px;display:flex;flex-direction:column;gap:8px;align-items:flex-end">
         <div class="chips" style="justify-content:flex-end"><button class="btn sm" type="button" id="renrun">Rename</button><button class="btn sm" type="button" id="delrun">Delete</button></div>
         <label class="f" style="flex-direction:row;align-items:center;gap:8px">Folder <select id="runfolder" style="width:auto;min-height:34px">${folderOptions(R.meta.folder)}</select></label>
-        <div class="chips" style="justify-content:flex-end"><button class="btn sm" type="button" id="csvbtn">Download deals (CSV)</button><button class="btn sm" type="button" id="jsonbtn">Download run</button><button class="btn sm" type="button" onclick="print()">Print / PDF</button></div>
+        <div class="chips" style="justify-content:flex-end"><a class="btn sm go" href="/api/runs/${esc(D.id)}/xlsx" id="xlsxbtn">Download Excel report</a><button class="btn sm" type="button" id="csvbtn">CSV</button><button class="btn sm" type="button" id="jsonbtn">Run file</button><button class="btn sm" type="button" onclick="print()">Print / PDF</button></div>
       </div>
     </div>
     <label class="f" style="margin-top:10px">Your notes on this run<textarea id="rnote" placeholder="What did you learn? (saved automatically)">${esc(R.meta.note || "")}</textarea></label>
@@ -914,6 +923,11 @@ function renderRun() {
   <div id="detail">${kind === "dd" ? ddDetailHtml(run) : duelDetailHtml(run)}</div>
   <div class="caveat" style="margin-top:28px"><b>How far to trust this.</b> Partner and the opponents bid like Ben (see <a href="#/help/ben" style="color:var(--sun)">how Ben bids</a>), not like your partnership or real opponents; different agreements could change the answer. Double dummy scoring assumes perfect play and defence. A 95% range that includes zero means the simulation can't tell the options apart, not that they are equal.</div>`;
   bindRun();
+}
+function fold(id, title, sub, body, openDefault) {
+  R.open = R.open || {};
+  const open = id in R.open ? R.open[id] : openDefault;
+  return `<details class="fold sec" data-fold-id="${id}" ${open ? "open" : ""}><summary><span class="fh">${title}</span>${sub ? `<span class="muted fs">${sub}</span>` : ""}<span class="fx">${open ? "Hide" : "Show"}</span></summary>${body}</details>`;
 }
 function folderOptions(cur) {
   return `<option value="">No folder</option>` + (R.folders || []).map(f => `<option value="${esc(f.id)}" ${f.id === cur ? "selected" : ""}>${esc(f.name)}</option>`).join("");
@@ -990,27 +1004,27 @@ function duelDetailHtml(run) {
   <section class="sec"><div class="card">
     ${pairPicker(run)}
     <div class="matchup" style="margin-top:14px">${side(a, "base")}<span class="vs">vs</span>${side(b, "alt")}</div>
-    <div class="hand" style="margin-top:10px">the verdict</div>
-    <div class="verdict">${esc(verdict)}</div>
-    <p style="max-width:900px;font-size:17px">Making the tested call <b>${esc(B)}</b> instead of the baseline <b>${esc(A)}</b> is worth <b>${fmt(st.m)} IMPs a board</b> on average${tip(TIP.imps)}. 95% range: ${fmt(st.lo)} to ${fmt(st.hi)}${tip(TIP.range)}${st.lo <= 0 && st.hi >= 0 ? ". It includes zero, so the simulation can't separate them yet; more deals may help" : ""}.</p>
+    <div class="verdict" style="margin-top:12px">${esc(verdict)}</div>
+    <p style="max-width:860px;font-size:17px;margin:6px 0 12px">Choosing <b>${esc(B)}</b> instead of <b>${esc(A)}</b>: <b>${fmt(st.m)} IMPs a board</b>${tip(TIP.imps)}, 95% range ${fmt(st.lo)} to ${fmt(st.hi)}${tip(TIP.range)}.</p>
     ${ciBar([{label: `${B} over ${A}`, ...st}])}
-    <div class="stats" style="margin-top:16px">
-      <div class="stat"><span class="v">${fmt(st.m)}</span><span class="l">IMPs per board for ${esc(B)} (teams)${tip(TIP.imps)}</span></div>
-      <div class="stat"><span class="v">${fmt(sp.m, 0)}</span><span class="l">points per board (95%: ${fmt(sp.lo, 0)} to ${fmt(sp.hi, 0)})${tip(TIP.points)}</span></div>
-      <div class="stat"><span class="v">${pct(better)} / ${pct(worse)}</span><span class="l">deals where ${esc(B)} does better / worse${tip(TIP.winloss)}</span></div>
-      <div class="stat"><span class="v">${mpB.toFixed(0)}%</span><span class="l">matchpoints for ${esc(B)} against a table that chose ${esc(A)}${tip(TIP.mp)}</span></div>
-    </div>
-    ${benTxt ? `<p style="margin-top:14px"><b>Left to choose, Ben bids:</b> ${benTxt}${tip(TIP.ben)}</p>` : ""}
+    <div class="split" style="margin-top:16px" title="Share of deals">
+      <i class="w" style="width:${(100 * better).toFixed(1)}%"></i><i class="t" style="width:${(100 * (1 - better - worse)).toFixed(1)}%"></i><i class="l" style="width:${(100 * worse).toFixed(1)}%"></i></div>
+    <div class="splitlab"><span><b>${pct(better)}</b> of deals ${esc(B)} does better</span><span><b>${pct(1 - better - worse)}</b> the same</span><span><b>${pct(worse)}</b> ${esc(B)} does worse${tip(TIP.winloss)}</span></div>
+    ${benTxt ? `<p style="margin:14px 0 0"><b>Left to choose, Ben bids:</b> ${benTxt}${tip(TIP.ben)}</p>` : ""}
+    <details class="more" style="margin-top:14px"><summary>More numbers</summary>
+      <table class="t" style="margin-top:8px;max-width:640px"><tbody>
+        <tr><td>Total points per board (no IMP conversion)${tip(TIP.points)}</td><td><b>${fmt(sp.m, 0)}</b> <span class="muted">(95% range ${fmt(sp.lo, 0)} to ${fmt(sp.hi, 0)})</span></td></tr>
+        <tr><td>Matchpoints for ${esc(B)} against a table that chose ${esc(A)}${tip(TIP.mp)}</td><td><b>${mpB.toFixed(0)}%</b></td></tr>
+        <tr><td>Deals simulated</td><td><b>${deals.length.toLocaleString()}</b></td></tr></tbody></table></details>
   </div></section>
-  <section class="sec grid2">
+  ${fold("why", "Where the gains and losses come from", "average scores, games bid and missed", `<div class="grid2">
     <div class="card"><h3>Average score for your side${tip(TIP.avg)}</h3>
       <table class="t" style="margin-top:8px"><thead><tr><th>After</th><th>Avg score</th><th>We bid &amp; make game*${tip(TIP.webid)}</th><th>They play it*${tip(TIP.theyplay)}</th><th>They bid &amp; make game**${tip(TIP.theybid)}</th></tr></thead><tbody>${gameRows}</tbody></table>
       <p class="hint">* on the ${wg.length} deals where we can make a game (${pct(wg.length / deals.length)}). ** on the ${tg.length} deals where they can (${pct(tg.length / deals.length)}). Par for these deals averages ${fmt(par, 0)} for us${tip(TIP.par)}.</p></div>
-    <div class="card"><h3>Where the difference comes from${tip(TIP.where)}</h3>
-      <table class="t" style="margin-top:8px"><thead><tr><th>Who can make a game (double dummy)</th><th>Share</th><th>${esc(B)} gain, IMPs/bd</th><th>Adds up to</th></tr></thead><tbody>${whereRows}
+    <div class="card"><h3>Who can make a game${tip(TIP.where)}</h3>
+      <table class="t" style="margin-top:8px"><thead><tr><th>Deals where (double dummy)</th><th>Share</th><th>${esc(B)} gain, IMPs/bd</th><th>Adds up to</th></tr></thead><tbody>${whereRows}
         <tr><td><b>Total</b></td><td></td><td></td><td><b>${fmt(st.m)}</b></td></tr></tbody></table>
-      <p class="hint">Positive numbers favour ${esc(B)}, negative favour ${esc(A)}.</p></div>
-  </section>
+      <p class="hint">Positive numbers favour ${esc(B)}, negative favour ${esc(A)}.</p></div></div>`, false)}
   ${explorerHtml(run)}
   ${dealsHtml(run)}`;
 }
@@ -1089,13 +1103,13 @@ function explorerHtml(run) {
       return `<tr class="click" data-filter="${esc(k)}" style="${ids.length < 15 ? "opacity:.55" : ""}${R.filter === k ? ";background:var(--cream)" : ""}"><td>${esc(k)}</td><td>${ids.length}</td><td><b class="${clear ? (s.m > 0 ? "green" : "red") : ""}">${fmt(s.m)}</b></td><td class="muted">${ids.length > 1 ? `${fmt(s.lo, 1)} to ${fmt(s.hi, 1)}` : ""}</td>
         <td><div class="bar div"><i class="${s.m < 0 ? "neg" : ""}" style="${s.m >= 0 ? `left:50%;width:${half}%` : `left:${50 - half}%;width:${half}%`}"></i></div></td><td>${pct(w)} / ${pct(l)}</td></tr>`; }).join("");
   }
-  return `<section class="sec"><div class="sec-head"><h2>Slice the deals${tip(TIP.slice)}</h2><span class="muted">${kind === "hunt" ? "this is where you find which hands gain" : kind === "dd" ? "see which hands do better" : "see when one call does better"}</span></div>
+  return fold("slice", `Slice the deals${tip(TIP.slice)}`, kind === "hunt" ? "this is where you find which hands gain" : kind === "dd" ? "see which hands do better" : "see when one call does better", `
     <div class="card"><div class="row" style="gap:14px">
       <label class="f" style="flex:1 1 280px">Group the deals by<select id="grpsel">${gs.map(x => `<option value="${x[0]}" ${x[0] === g[0] ? "selected" : ""}>${esc(x[1])}</option>`).join("")}</select></label>
       ${kind === "dd" ? `<label class="f" style="flex:1 1 240px">Show<select id="ddmet">${ddMetrics(run).map(x => `<option value="${esc(x[0])}" ${x[0] === R.ddMetric ? "selected" : ""}>${esc(x[1])}</option>`).join("")}</select></label>` : ""}
     </div>
     <table class="t" style="margin-top:12px"><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table>
-    <p class="hint">Faded rows have fewer than 15 deals, so treat them with care. Click a row to see those deals below.${kind === "hunt" ? " Tip: for hand-type questions, try your HCP, suit quality (A K Q J 10 in the long suit), losing trick count and shape." : ""}</p></div></section>`;
+    <p class="hint">Faded rows have fewer than 15 deals, so treat them with care. Click a row to see those deals below.${kind === "hunt" ? " Tip: for hand-type questions, try your HCP, suit quality (A K Q J 10 in the long suit), losing trick count and shape." : ""}</p></div>`, true);
 }
 
 // ---- deal browser
@@ -1112,10 +1126,22 @@ function dealsHtml(run) {
     if (R.sort === "loss") idx.sort((i, j) => lineDiff(run, a, b, run.deals[i], false) - lineDiff(run, a, b, run.deals[j], false));
   }
   const show = idx.slice(0, R.shown);
-  return `<section class="sec"><div class="sec-head"><h2>The deals</h2><span class="muted">${R.filter != null ? `only "${esc(g[1])}: ${esc(R.filter)}" (${idx.length}) \u00b7 <a href="#" id="clearfilter">show all</a>` : `${idx.length} deals`}</span></div>
-    <div class="card"><div class="chips noprint">${sorts.map(([k, l]) => `<button type="button" class="chip ${R.sort === k ? "on" : ""}" data-sort="${k}">${esc(l)}</button>`).join("")}</div>
-    ${show.map(i => dealRowHtml(run, i)).join("")}
-    ${idx.length > R.shown ? `<p class="noprint"><button class="btn" type="button" id="more">Show more deals</button></p>` : ""}</div></section>`;
+  const sub = R.filter != null ? `only "${esc(g[1])}: ${esc(R.filter)}" (${idx.length}) · <a href="#" id="clearfilter">show all</a>` : `${idx.length} deals, one line each · click a deal to see the hands and auctions`;
+  return fold("deals", "The deals", sub, `<div class="card"><div class="chips noprint">${sorts.map(([k, l]) => `<button type="button" class="chip ${R.sort === k ? "on" : ""}" data-sort="${k}">${esc(l)}</button>`).join("")}</div>
+    <div class="deallist" style="margin-top:10px">${show.map(i => dealLine(run, i)).join("")}</div>
+    ${idx.length > R.shown ? `<p class="noprint"><button class="btn" type="button" id="more">Show ${Math.min(10, idx.length - R.shown)} more</button> <span class="small muted">${R.shown} of ${idx.length} shown</span></p>` : ""}</div>`, R.filter != null);
+}
+function dealLine(run, i) {
+  /* One collapsed line per deal; opening it shows the full deal. */
+  const d = run.deals[i], kind = R.data.kind;
+  let right;
+  if (kind === "dd") right = `<span>We can make <b>${d.we === "part" ? "a part score" : d.we}</b> · par ${fmt(d.par, 0)}</span>`;
+  else {
+    const [a, b] = pairOf(run), di = lineDiff(run, a, b, d);
+    const con = L => { const m = String(d.lines[L].res).match(/^(\S+) by ([NESW])/); return m ? `${m[1].replace(/^([1-7])([CDHS])/, (q, l, x) => l + SYM[x]).replace(/^([1-7])N(?!T)/, "$1NT")} by ${ROLE_NAME[SEAT_ROLE[SEATS.indexOf(m[2])]]}` : "Passed out"; };
+    right = `<span class="small">${esc(lineName(a))}: ${esc(con(a))} · ${esc(lineName(b))}: ${esc(con(b))}</span><b class="sw ${di > 0 ? "green" : di < 0 ? "red" : "muted"}">${di === 0 ? "flat" : (di > 0 ? "+" : "−") + Math.abs(di) + " IMPs"}</b>`;
+  }
+  return `<details class="dl" data-deal="${i}"><summary><b>Deal ${i + 1}</b><span class="yh">${handHtml(d.hands[2])}</span>${right}</summary><div class="dlbody">${(R.opened || {})[i] ? dealRowHtml(run, i) : ""}</div></details>`;
 }
 function dealRowHtml(run, i) {
   const d = run.deals[i], kind = R.data.kind;
@@ -1186,34 +1212,43 @@ function ddDetailHtml(run) {
       <div class="stat"><span class="v">${pct(share(d => d.they !== "part"))}</span><span class="l">they can make a game${tip(TIP.ddthey)}</span></div>
       <div class="stat"><span class="v">${fmt(parS.m, 0)}</span><span class="l">average par score for us${tip(TIP.ddpar)}</span></div>
     </div></div></section>
-  <section class="sec grid2">
+  ${fold("strains", "Strain by strain", "tricks, games and slams in each suit", `<div class="grid2">
     <div class="card"><h3>Our side, strain by strain${tip(TIP.strain)}</h3><table class="t" style="margin-top:8px"><thead><tr><th>Strain</th><th>Avg tricks</th><th>Game makes</th><th>Slam makes</th><th>Tricks: share of deals</th></tr></thead><tbody>${strainRows}</tbody></table>
       <p class="hint">Tricks for the better declarer of you and partner, with the cards face up.</p></div>
     ${contracts.length ? `<div class="card"><h3>Your contracts${tip(TIP.contracts)}</h3><table class="t" style="margin-top:8px"><thead><tr><th>Contract</th><th>Makes</th><th>Avg score for us</th><th>Avg tricks</th></tr></thead><tbody>
       ${contracts.map(c => { const v = deals.map(d => d.contracts[c]); return `<tr><td><b>${esc(c)}</b></td><td>${pct(v.filter(x => x.made).length / n)}</td><td>${fmt(stats(v.map(x => x.us)).m, 0)}</td><td>${(v.reduce((a, x) => a + x.tricks, 0) / n).toFixed(1)}</td></tr>`; }).join("")}</tbody></table>
       <p class="hint">Scores use the vulnerability of this run. Negative = we lose points.</p></div>` : ""}
-  </section>
+  </div>`, true)}
   ${explorerHtml(run)}
   ${dealsHtml(run)}`;
 }
 
 function bindRun() {
   const D = R.data;
-  $$("[data-ri]").forEach(el => el.onclick = () => { R.ri = +el.dataset.ri; R.filter = null; R.shown = 8; renderRun(); $("#detail").scrollIntoView({behavior: "smooth"}); });
-  $$("[data-pair]").forEach(el => el.onclick = () => { R.pair = +el.dataset.pair; renderRun(); });
-  $$("[data-filter]").forEach(el => el.onclick = () => { R.filter = R.filter === el.dataset.filter ? null : el.dataset.filter; R.shown = 8; renderRun(); setTimeout(() => $("#detail .sec:last-child")?.scrollIntoView({behavior: "smooth"}), 30); });
-  $$("[data-sort]").forEach(el => el.onclick = () => { R.sort = el.dataset.sort; R.shown = 8; renderRun(); });
+  $$("[data-ri]").forEach(el => el.onclick = () => { R.ri = +el.dataset.ri; R.filter = null; R.shown = 8; R.opened = {}; renderRun(); $("#detail").scrollIntoView({behavior: "smooth"}); });
+  $$("[data-pair]").forEach(el => el.onclick = () => { R.pair = +el.dataset.pair; R.opened = {}; renderRun(); });
+  $$("[data-filter]").forEach(el => el.onclick = () => { R.filter = R.filter === el.dataset.filter ? null : el.dataset.filter; R.shown = 8; R.open.deals = R.filter != null; R.opened = {}; renderRun(); setTimeout(() => $("#detail .sec:last-child")?.scrollIntoView({behavior: "smooth"}), 30); });
+  $$("[data-sort]").forEach(el => el.onclick = () => { R.sort = el.dataset.sort; R.shown = 8; R.opened = {}; renderRun(); });
   const gs = $("#grpsel"); if (gs) gs.onchange = () => { R.group = gs.value; R.filter = null; renderRun(); };
   const dm = $("#ddmet"); if (dm) dm.onchange = () => { R.ddMetric = dm.value; renderRun(); };
-  const mo = $("#more"); if (mo) mo.onclick = () => { R.shown += 12; renderRun(); };
+  const mo = $("#more"); if (mo) mo.onclick = () => { R.shown += 10; R.open.deals = true; renderRun(); };
   const cf = $("#clearfilter"); if (cf) cf.onclick = ev => { ev.preventDefault(); R.filter = null; renderRun(); };
+  $("#xlsxbtn").onclick = async ev => { ev.preventDefault();
+    const r = await fetch(`/api/runs/${D.id}/xlsx`);
+    if (!r.ok) { const j = await r.json().catch(() => ({})); return openModal(`<h2>Can't make the Excel file yet</h2><p>${esc(j.error || "Something went wrong.")}</p>`); }
+    const blob = await r.blob(), a2 = document.createElement("a"); a2.href = URL.createObjectURL(blob); a2.download = fileSafe(D.exp_name + " " + R.meta.name) + ".xlsx"; document.body.appendChild(a2); a2.click(); a2.remove(); toast("Excel report saved to Downloads"); };
   $("#csvbtn").onclick = () => download(fileSafe(D.exp_name + " " + R.meta.name) + ".csv", "\ufeff" + toCsv(D), "text/csv");
   $("#jsonbtn").onclick = () => download(fileSafe(D.exp_name + " " + R.meta.name) + ".parlab-run.json", JSON.stringify(D), "application/json");
   $("#delrun").onclick = async () => { if (!await confirmBox(`Delete the run <b>${esc(R.meta.name)}</b> and all its results? This can't be undone.`)) return; await api("runs/" + D.id, {method: "DELETE"}); toast("Run deleted"); location.hash = "#/runs"; };
   $("#renrun").onclick = async () => { const n = await promptBox("Rename this run", R.meta.name, "Run name"); if (!n) return; R.meta.name = n; await api(`runs/${D.id}/rename`, {body: {name: n}}); toast("Renamed"); renderRun(); };
   $("#runfolder").onchange = async ev => { R.meta.folder = ev.target.value; await api(`runs/${D.id}/rename`, {body: {folder: R.meta.folder}}); toast(R.meta.folder ? "Moved to folder" : "Removed from folder"); };
   $("#rnote").onchange = async () => { R.meta.note = $("#rnote").value; await api(`runs/${D.id}/rename`, {body: {note: R.meta.note}}).catch(() => { }); toast("Notes saved"); };
-  const sw = $("#swapbtn"); if (sw) sw.onclick = () => { R.swap = !R.swap; renderRun(); };
+  const sw = $("#swapbtn"); if (sw) sw.onclick = () => { R.swap = !R.swap; R.opened = {}; renderRun(); };
+  $$("details.fold").forEach(el => el.addEventListener("toggle", () => { R.open[el.dataset.foldId] = el.open; const x = el.querySelector(".fx"); if (x) x.textContent = el.open ? "Hide" : "Show"; }));
+  $$("details.dl").forEach(el => el.addEventListener("toggle", () => {
+    const i = +el.dataset.deal; R.opened = R.opened || {};
+    if (el.open && !R.opened[i]) { R.opened[i] = true; el.querySelector(".dlbody").innerHTML = dealRowHtml(curRun(), i); }
+  }));
 }
 
 function toCsv(D) {
@@ -1247,6 +1282,10 @@ async function pageSettings() {
       <p>${st.ben_folder ? `<span class="green"><b>Found Ben at ${esc(st.ben_folder)}</b></span>` : `<span class="red"><b>Ben not found.</b></span> Bidding experiments need Ben; "How good are these hands?" works without it.`}</p>
       ${st.ben_error ? `<div class="errbox">${esc(st.ben_error)}</div>` : ""}
       <p class="small">Ben status: ${esc(st.ben_state)}. Ben wakes up (loads) the first time you run a bidding experiment, which takes 10-60 seconds; after that it stays awake until you close the app.</p></div>
+    <div class="card"><h3>Speed</h3>
+      <p class="small">The ParLab can bid and solve several deals at once, one per processor core. More cores = faster runs, but each one uses about 0.8 GB of memory while Ben is loaded. Your computer has <b>${s.cpu_count}</b> cores.</p>
+      <label class="f">Processor cores to use<select id="cores">${Array.from({length: s.cpu_count}, (_, i) => i + 1).map(n => `<option value="${n}" ${n === s.cores_now ? "selected" : ""}>${n}${n === s.cores_default ? " (recommended)" : ""}</option>`).join("")}</select></label>
+      <p class="hint">Same seed = same deals, whatever you choose here. If your computer struggles, pick fewer.</p></div>
     <div class="card"><h3>About you</h3>
       <label class="f">Your name (goes on feedback)<input type="text" id="yname" value="${esc(s.your_name)}"></label>
       <label class="f" style="margin-top:10px">Feedback email (optional: where feedback is sent)<input type="text" id="fmail" value="${esc(s.feedback_email)}" placeholder="the person who sent you The ParLab"></label>
@@ -1258,7 +1297,7 @@ async function pageSettings() {
   </div>
   <p style="margin-top:20px"><button class="btn go" type="button" id="saveset">Save settings</button></p>`;
   $("#saveset").onclick = async () => {
-    try { const r = await api("settings", {body: {ben_folder: $("#benf").value, your_name: $("#yname").value, feedback_email: $("#fmail").value, github_repo: $("#grepo").value}});
+    try { const r = await api("settings", {body: {ben_folder: $("#benf").value, your_name: $("#yname").value, feedback_email: $("#fmail").value, github_repo: $("#grepo").value, cores: $("#cores").value}});
       toast(r.ben_folder ? "Saved. Ben found!" : "Saved, but I still can't find Ben in that folder", 4000); await refreshStatus(); pageSettings(); }
     catch (e) { toast(e.message, 5000); }
   };
@@ -1270,7 +1309,7 @@ async function pageAbout(anchor) {
   const st = S.status || {};
   app.innerHTML = `
   <section class="hero2" style="margin-top:10px"><h1 style="font-size:clamp(40px,6vw,76px)">About<br>The ParLab</h1>
-    <div class="sub">A free bridge lab that runs on your own computer. Made by Mayur, with a lot of help from the open-source tools below.</div></section>
+    <div class="sub">A free bridge lab that runs on your own computer. Made by Prajjwal, Scottish internationalist, with a lot of help from the open-source tools below.</div></section>
   <section class="grid2 sec">
     <div class="card"><div class="hand">what it is</div>
       <p>The ParLab settles bidding arguments with evidence. It deals hands that fit a situation, lets a bridge robot bid them for each call you're comparing, scores everything double dummy and shows which call wins, and when.</p>
@@ -1384,59 +1423,39 @@ function pageHelp(anchor) {
 
 
   <div class="card" id="h-ben"><h2>How Ben bids</h2>
-    <p>Partner and the opponents in every simulation bid like <b>Ben</b>. His standard neural network learned to bid from millions of hands bid by <b>GIB</b>, the robot on Bridge Base Online, so he plays GIB's system: <b>2/1 game forcing</b> with five-card majors and a strong 1NT. Below is GIB's convention card as published with Ben, plus what we measured by letting Ben bid thousands of random hands (non-vulnerable unless stated). Use it to set your descriptions, and to judge how far Ben's partner and opponents are like yours.</p>
+    <p>Partner and the opponents in every simulation bid like <b>Ben</b>. Ben can be trained to play any system; the standard model used here was trained on hands bid by <b>GIB</b>, the robot on Bridge Base Online, so it plays GIB's system. This is the convention card published with Ben.</p>
     <div class="sysgrid" style="margin-top:12px">
-      <div class="card flat cream"><h3>Openings</h3><table class="t" style="margin-top:6px"><tbody>
-        <tr><td>1♣</td><td style="text-align:left">11-21 HCP (10 at a pinch), 3+ clubs; about 1 in 5 has exactly three</td></tr>
-        <tr><td>1♦</td><td style="text-align:left">11-21, 4+ diamonds (three only with 4-4-3-2)</td></tr>
-        <tr><td>1♥ / 1♠</td><td style="text-align:left">11-21, five-card major (70% exactly five)</td></tr>
-        <tr><td>1NT</td><td style="text-align:left">15-17 balanced</td></tr>
-        <tr><td>2♣</td><td style="text-align:left">strong, artificial: usually 20+ HCP</td></tr>
-        <tr><td>2♦/2♥/2♠</td><td style="text-align:left">weak: 5-10 HCP, <b>exactly six</b> cards in 1st/2nd seat</td></tr>
-        <tr><td>2NT / 3NT</td><td style="text-align:left">20-21 balanced / 25-27 balanced</td></tr>
-        <tr><td>3-level</td><td style="text-align:left">preempt: 5-10 HCP, a seven-card suit in 1st/2nd seat</td></tr>
-        <tr><td>Pass</td><td style="text-align:left">never with 12+; 1st/2nd seat passes go up to 11 HCP</td></tr></tbody></table></div>
-      <div class="card flat cream"><h3>By seat (measured)</h3>
-        <ul style="padding-left:18px;margin:6px 0 0">
-          <li><b>1st/2nd seat:</b> conservative, "old-school" openings and preempts. A weak two is almost always exactly six cards, a 3-level preempt seven. Vulnerability makes little difference.</li>
-          <li><b>3rd seat:</b> much more active. Weak twos are usually on <b>five-card</b> suits (about 90%) and a third are balanced; 3-level preempts are usually <b>six-card</b> suits. One-level openings and passes still follow 11+ / 0-11.</li>
-          <li><b>4th seat:</b> opens almost every hand with 11+ HCP and passes balanced 8-11s. Preempts are very rare.</li></ul></div>
-      <div class="card flat cream"><h3>Over their 1♥ (measured)</h3><table class="t" style="margin-top:6px"><tbody>
-        <tr><td>X</td><td style="text-align:left">takeout, 10+ HCP (usually 11-19)</td></tr>
-        <tr><td>1♠</td><td style="text-align:left">8-16, five+ spades</td></tr>
-        <tr><td>2♣/2♦</td><td style="text-align:left">10-16, five+ cards</td></tr>
-        <tr><td>2♠ (jump)</td><td style="text-align:left">weak: six spades, 2-10 HCP</td></tr>
-        <tr><td>2♥ (cue)</td><td style="text-align:left">Michaels: spades plus a minor</td></tr>
-        <tr><td>2NT</td><td style="text-align:left">unusual: both minors</td></tr>
-        <tr><td>1NT</td><td style="text-align:left">15-18 balanced</td></tr>
-        <tr><td>3-level jump</td><td style="text-align:left">preempt, seven-card suit</td></tr></tbody></table></div>
-      <div class="card flat cream"><h3>Over their 1NT: Cappelletti</h3><table class="t" style="margin-top:6px"><tbody>
-        <tr><td>X</td><td style="text-align:left">penalty: 15+ balanced</td></tr>
-        <tr><td>2♣</td><td style="text-align:left">artificial: one long suit</td></tr>
-        <tr><td>2♦</td><td style="text-align:left">both majors</td></tr>
-        <tr><td>2♥/2♠</td><td style="text-align:left">that major (5+) and a minor</td></tr>
-        <tr><td>3-level</td><td style="text-align:left">preempt, seven cards</td></tr></tbody></table>
-        <p class="small muted" style="margin:6px 0 0">Ben passes 1NT with most hands, even quite good ones.</p></div>
+      <div class="card flat cream"><h3>General approach</h3><p style="margin:6px 0 0"><b>2/1 game forcing.</b></p>
+        <h3 style="margin-top:14px">No-trump openings</h3><table class="t" style="margin-top:6px"><tbody>
+        <tr><td>1NT</td><td style="text-align:left">15-17</td></tr><tr><td>2NT</td><td style="text-align:left">20-21</td></tr><tr><td>3NT</td><td style="text-align:left">24+</td></tr></tbody></table></div>
+      <div class="card flat cream"><h3>Suit openings</h3><table class="t" style="margin-top:6px"><tbody>
+        <tr><td>1\u2663</td><td style="text-align:left">3+ clubs</td></tr>
+        <tr><td>1\u2666</td><td style="text-align:left">4+ diamonds (except with exactly 4=4=3=2)</td></tr>
+        <tr><td>2\u2663</td><td style="text-align:left">forcing (strong)</td></tr>
+        <tr><td>2\u2666 / 2\u2665 / 2\u2660</td><td style="text-align:left">weak twos</td></tr></tbody></table></div>
+      <div class="card flat cream"><h3>Conventions</h3><ul style="padding-left:18px;margin:6px 0 0;columns:2;column-gap:18px">
+        ${["Forcing 1NT", "Strong jump shifts", "New minor forcing", "4th suit forcing", "Jacoby 2NT", "Splinters", "Support X and XX", "Michaels cue-bid", "Unusual NT", "Stayman", "Transfers", "Texas", "Smolen", "Cappelletti", "Soloway jump shift", "Reverse Drury"].map(c => `<li>${c}</li>`).join("")}</ul></div>
+      <div class="card flat cream"><h3>Style</h3><ul style="padding-left:18px;margin:6px 0 0">
+        <li>Minimum requirements for opening, weak twos, preempts and overcalls are quite conservative and rather old-school.</li>
+        <li>Competes quite aggressively.</li>
+        <li>Slam auctions are weird.</li></ul></div>
     </div>
-    <h3 style="margin-top:16px">Conventions in the system</h3>
-    <p>Forcing 1NT response, strong jump shifts, new minor forcing, fourth suit forcing, Jacoby 2NT, splinters, support doubles and redoubles, Michaels, unusual NT, Stayman, transfers, Texas, Smolen, Cappelletti, Soloway jump shifts, reverse Drury.</p>
-    <h3 style="margin-top:12px">Quirks to keep in mind</h3>
-    <ul><li><b>Competes aggressively</b> once the auction is under way, so "they play it" can be higher than at your club.</li>
-      <li><b>Slam auctions are odd.</b> Ben sometimes bids slams (even grand slams) that fail, or stops short of good ones. If a result hinges on a few slam swings, look at those deals.</li>
-      <li><b>One system for everyone.</b> Partner and both opponents all play this, whatever you play. Your own calls are whatever you choose to compare.</li>
-      <li>Fast mode uses Ben's neural network directly; full mode lets him simulate before close decisions, which is closer to how he bids online.</li></ul>
-    <p class="small muted">Sources: <a href="https://github.com/lorserker/ben/blob/main/convention_card.md" target="_blank" rel="noopener">Ben's convention card</a>, <a href="https://www.bridgebase.com/doc/gib_system_notes.php" target="_blank" rel="noopener">GIB system notes on BBO</a>, and The ParLab's own measurements: about 13,000 random deals bid by Ben (fast mode), December 2026.</p></div>
+    <h3 style="margin-top:16px">What that means for a simulation</h3>
+    <ul><li>Partner and both opponents all play this system, whatever you and your partner play. Your own calls are the ones you choose to compare.</li>
+      <li>When you describe what an earlier call shows, describe it the way Ben plays it, or leave <b>Ben must agree with the earlier calls</b> switched on.</li>
+      <li>Fast mode uses Ben's neural network directly. Full mode lets him simulate before close decisions, which is closer to how he bids online.</li></ul>
+    <p class="small muted">Sources: <a href="https://github.com/lorserker/ben/blob/main/convention_card.md" target="_blank" rel="noopener">Ben's convention card</a> and the <a href="https://www.bridgebase.com/doc/gib_system_notes.php" target="_blank" rel="noopener">GIB system notes on BBO</a>, which have the full detail.</p></div>
   <div class="card" id="h-share"><h2>Saving and sharing</h2>
     <ul><li>Experiments save under the name you give them. Each time you press <b>Run</b> you can name the run; all runs are kept under the experiment and on the <b>Results</b> page, with your notes.</li>
       <li><b>Duplicate</b> an experiment to try a variation without losing the original.</li>
-      <li><b>Export</b> saves an experiment as a small <span class="code">.parlab.json</span> file. Send it to a friend; they click <b>Import an experiment</b> on the home page. With the same seed they get exactly the same deals.</li>
-      <li>On a results page you can download every deal as a spreadsheet (CSV, opens in Excel), save the whole run, or print it to PDF.</li>
+      <li><b>Export</b> (on each experiment tile on the Lab page, and at the top of every experiment) saves it as a small <span class="code">.parlab.json</span> file in your Downloads folder. Send it to a friend; they click <b>Import an experiment</b> on the Lab page and pick the file. With the same seed they get exactly the same deals.</li>
+      <li>On a results page, <b>Download Excel report</b> gives a branded workbook: a summary sheet, every deal with its auctions written out, and every auction as a bidding table. There's also a plain CSV, the whole run as a file, and Print / PDF.</li>
       <li>On the <b>Results</b> page, make <b>folders</b> with broad titles ("Preempts", "Club night") and move runs into them. Every run can be renamed or deleted there too.</li>
       <li>Everything lives in the <span class="code">data</span> folder inside the ParLab folder.</li></ul></div>
 
   <div class="card" id="h-faq"><h2>FAQ</h2>
     <p><b>Why is Ben's choice line sometimes identical to one of my calls?</b> Because Ben would have made that call. The "Left to choose, Ben bids" line shows how often.</p>
-    <p><b>The run is slow.</b> Rare conditions take many random deals to find one that fits (the Check button tells you how many), and Ben's check throws more away. Fast mode is plenty for most questions.</p>
+    <p><b>The run is slow.</b> Most of the time goes on the double dummy solver, not Ben. Under Settings &rarr; Speed, use more processor cores. Rare conditions also take many random deals to find one that fits (the Check button tells you how many), and Ben's check throws more away. Fast mode is plenty for most questions.</p>
     <p><b>"I couldn't find deals that fit".</b> Your conditions contradict each other or are extremely rare. Press Check to test them, and loosen them.</p>
     <p><b>Does Ben play my system?</b> No: he plays GIB's 2/1 system (see <a href="#/help/ben">How Ben bids</a>). Partner's and the opponents' calls follow it, not your partnership's.</p>
     <p><b>The top-right pill says Ben is offline.</b> Click it: it walks you through getting him online.</p>

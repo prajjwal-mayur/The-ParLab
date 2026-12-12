@@ -910,3 +910,58 @@ SLIM_KEYS = ["HCP", "S", "H", "D", "C", "BAL", "LONGEST", "SECOND", "SHORTEST", 
 
 def _slim(f):
     return {k: f[k] for k in SLIM_KEYS}
+
+
+# ====================================================================== parallel blocks
+# A run is cut into fixed blocks of BLOCK deals. Each block has its own seed, so a run gives exactly the same
+# deals whether it uses one processor core or eight. Blocks can run in worker processes (see parlab_app.py).
+BLOCK = 25
+_W = {"ben": None, "stop": None}
+
+
+def worker_init(stop_event, path):
+    if path not in sys.path:
+        sys.path.insert(0, path)
+    _W["stop"] = stop_event
+
+
+def _worker_ben(key):
+    if key is None:
+        return None
+    if _W["ben"] is None or _W["ben"].key != key:
+        _W["ben"] = None
+        _W["ben"] = Ben(*key)
+    return _W["ben"]
+
+
+def blocks_for(exp, plan_i, ben_key):
+    n = int(exp.get("run", {}).get("deals", 200))
+    return [(exp, plan_i, j, min(BLOCK, n - j * BLOCK), ben_key) for j in range((n + BLOCK - 1) // BLOCK)]
+
+
+def run_block(args):
+    exp, plan_i, block_j, n, ben_key = args
+    stop = _W["stop"]
+    stopped = (lambda: stop.is_set()) if stop is not None else (lambda: False)
+    if stopped():
+        return None
+    plan = validate(exp)[plan_i]
+    ben = _worker_ben(ben_key)
+    seed = int(exp.get("run", {}).get("seed", 1))
+    rng = random.Random(f"parlab-{seed}-{plan_i}-{block_j}")
+    e2 = dict(exp)
+    e2["run"] = dict(exp.get("run", {}), deals=n)
+    return run_plan(plan, e2, ben, rng, lambda k, i: None, stopped)
+
+
+def merge_blocks(parts):
+    parts = [p for p in parts if p]
+    if not parts:
+        return None
+    out = dict(parts[0])
+    out["deals"] = [d for p in parts for d in p["deals"]]
+    k = max(1, len(out["deals"]))
+    out["tries"] = sum(p["tries"] * len(p["deals"]) for p in parts) / k
+    out["ben_rejected"] = sum(p["ben_rejected"] for p in parts)
+    out["elapsed"] = round(sum(p["elapsed"] for p in parts), 1)
+    return out

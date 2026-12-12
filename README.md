@@ -32,7 +32,7 @@ Download **Python 3.12** from <https://www.python.org/downloads/> (pick the *Win
 
 ### c) The ParLab
 1. Download this project (**Code → Download ZIP**) and unzip it, e.g. to `D:\ParLab`.
-2. Install the double dummy solver:
+2. Install the double dummy solver and the Excel exporter:
    ```
    cd /d D:\ParLab
    py -3.12 -m pip install -r requirements.txt
@@ -62,9 +62,13 @@ Everything is explained inside the app under **How it works**, including a step-
 - **Ben must agree with the earlier calls:** keeps only deals where Ben would really have made those calls.
 - **Check deals** shows example deals in a second. **Run** does the real thing, with a live estimate and a Stop button.
 
-Results show the verdict with a 95% range, where the difference comes from, a **Slice the deals** table (by your HCP, suit quality, losers, shape, partner's points or fit, seat, vulnerability...) and every deal with its auctions.
+Results show the verdict with a 95% range (sections fold open and closed, and each deal is one line you click to expand), where the difference comes from, a **Slice the deals** table (by your HCP, suit quality, losers, shape, partner's points or fit, seat, vulnerability...) and every deal with its auctions.
 
 Hover over any **(?)** on a results page for what a number means and where it comes from. The guide has a **How Ben bids** section: the system partner and the opponents play. On the **Results** page, sort runs into folders, rename them or delete them.
+
+**Excel report:** on any results page, *Download Excel report* gives a branded workbook with a summary (live formulas), every deal with its auctions written out, and every auction as a bidding table.
+
+**Speed:** most of the time goes on the double dummy solver. Under *Settings → Speed*, choose how many processor cores to use (each uses about 0.8 GB of memory). The same seed gives the same deals whatever you choose.
 
 Experiments and results are saved under the names you give them in the `data` folder. **Export** an experiment to send it to a friend; they **Import** it on the home page and, with the same seed, get exactly the same deals.
 
@@ -74,7 +78,7 @@ Use **Send feedback** at the bottom of any page (it opens the About page). It ca
 
 ## 5. Updating
 
-Download the new ZIP and unzip it over the old folder. Your `data` folder (experiments, results, settings) is kept.
+Close the old ParLab window, download the new ZIP and unzip it over the old folder. If it's a new version, also run `py -3.12 -m pip install -r requirements.txt` once. Your `data` folder (experiments, results, settings) is kept.
 
 ## Command-line version
 
