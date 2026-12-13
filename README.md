@@ -38,6 +38,13 @@ Download **Python 3.12** from <https://www.python.org/downloads/> (pick the *Win
    py -3.12 -m pip install -r requirements.txt
    ```
 
+### d) Check it all works (optional, about a minute)
+```
+cd /d D:\ParLab
+py -3.12 parlab_selftest.py
+```
+Every line should say PASS. Each FAIL line says how to fix it.
+
 ## 2. Start it
 
 Double-click **`Start ParLab.bat`**, or in Command Prompt:
