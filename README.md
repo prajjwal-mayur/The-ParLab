@@ -87,6 +87,10 @@ The older command-line tool still works with the TOML files in `scenarios`:
 py -3.12 parlab.py scenarios\overcall_1S_vs_2S.toml --check
 ```
 
+## Running it for good, offline
+
+Everything runs on your own computer: no account, subscription or internet connection is needed once Python, Ben and the requirements are installed. The fonts are bundled, and `requirements.txt` pins the exact versions The ParLab was tested with, so future updates elsewhere can't break it. Keep a backup of your Ben folder and your ParLab folder (including `data`).
+
 ## Caveats
 
 Partner and the opponents bid like Ben, not like your partnership. Double dummy assumes perfect play. A 95% range that includes zero means "can't tell", not "equal". Treat results as evidence, not proof.

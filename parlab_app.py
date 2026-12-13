@@ -12,7 +12,7 @@ import os, sys, json, time, threading, queue, random, re, traceback, webbrowser,
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
-VERSION = "2.2 (web)"
+VERSION = "2.3 (web)"
 # Where feedback emails go by default (people can still change it under Settings). Fill in once the domain exists.
 DEFAULT_FEEDBACK_EMAIL = ""
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -318,7 +318,7 @@ def job_public(job):
 
 
 # ====================================================================== HTTP
-MIME = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
+MIME = {".woff2": "font/woff2", ".txt": "text/plain; charset=utf-8", ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
         ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon", ".json": "application/json"}
 
 

@@ -1333,7 +1333,7 @@ async function pageAbout(anchor) {
         ["DDS double dummy solver", "https://github.com/dds-bridge/dds", "By Bo Haglund and Soren Hein (Apache 2.0). The engine inside endplay that works out tricks with all four hands face up."],
         ["ONNX Runtime and TensorFlow", "https://onnxruntime.ai", "Run Ben's neural networks on your computer."],
         ["Python", "https://www.python.org", "The ParLab's engine and its small local web server."],
-        ["Bricolage Grotesque and Caveat", "https://fonts.google.com", "Typefaces from Google Fonts (SIL Open Font Licence)."],
+        ["Bricolage Grotesque and Caveat", "https://fonts.google.com", "Typefaces from Google Fonts, bundled with the app so it looks the same offline (SIL Open Font Licence)."],
         ["Claude", "https://www.anthropic.com/claude", "Anthropic's AI assistant helped write and test the code."]].map(([n, u, d]) => `<div class="card flat"><h3><a href="${u}" target="_blank" rel="noopener">${esc(n)}</a></h3><p class="small" style="margin:6px 0 0">${d}</p></div>`).join("")}
     </div></section>`;
   $$("#fbtype .chip").forEach(c => c.onclick = () => { $$("#fbtype .chip").forEach(x => x.classList.remove("on")); c.classList.add("on"); });

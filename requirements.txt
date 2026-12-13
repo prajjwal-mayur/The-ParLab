@@ -1,4 +1,4 @@
-endplay
-numpy
-
-openpyxl
+# Versions tested with The ParLab 2.3 on Windows, Python 3.12. Pinned so future updates can't break it.
+# (numpy is left to Ben's own requirements.)
+endplay==0.5.12
+openpyxl==3.1.5
