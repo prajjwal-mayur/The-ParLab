@@ -12,9 +12,9 @@ import os, sys, json, time, threading, queue, random, re, traceback, webbrowser,
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
-VERSION = "2.3 (web)"
+VERSION = "2.3.1 (web)"
 # Where feedback emails go by default (people can still change it under Settings). Fill in once the domain exists.
-DEFAULT_FEEDBACK_EMAIL = ""
+DEFAULT_FEEDBACK_EMAIL = "feedback.theparlab@gmail.com"
 HERE = os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.join(HERE, "web")
 DATA = os.path.join(HERE, "data")
