@@ -81,7 +81,7 @@ Experiments and results are saved under the names you give them in the `data` fo
 
 ## 4. Feedback
 
-Use **Send feedback** at the bottom of any page (it opens the About page). It can attach the experiment you last opened so the problem can be reproduced, and sends it as a GitHub issue (free account needed) or lets you copy the text.
+Email **feedback.theparlab@gmail.com**, or use **Send feedback** at the bottom of any page (it opens the About page). It can attach the experiment you last opened so the problem can be reproduced, and sends it as a GitHub issue (free account needed) or lets you copy the text.
 
 ## 5. Updating
 

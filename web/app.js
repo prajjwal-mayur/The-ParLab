@@ -1288,7 +1288,7 @@ async function pageSettings() {
       <p class="hint">Same seed = same deals, whatever you choose here. If your computer struggles, pick fewer.</p></div>
     <div class="card"><h3>About you</h3>
       <label class="f">Your name (goes on feedback)<input type="text" id="yname" value="${esc(s.your_name)}"></label>
-      <label class="f" style="margin-top:10px">Feedback email (optional: where feedback is sent)<input type="text" id="fmail" value="${esc(s.feedback_email)}" placeholder="the person who sent you The ParLab"></label>
+      <label class="f" style="margin-top:10px">Where feedback is sent<input type="text" id="fmail" value="${esc(s.feedback_email)}" placeholder="feedback.theparlab@gmail.com"></label>
       <label class="f" style="margin-top:10px">GitHub project for feedback<input type="text" id="grepo" value="${esc(s.github_repo)}"></label></div>
     <div class="card"><h3>Behind the scenes</h3>
       <table class="t"><tbody><tr><td>App version</td><td>${esc(st.version)}</td></tr><tr><td>Python</td><td>${esc(st.python)}</td></tr>
@@ -1309,21 +1309,21 @@ async function pageAbout(anchor) {
   const st = S.status || {};
   app.innerHTML = `
   <section class="hero2" style="margin-top:10px"><h1 style="font-size:clamp(40px,6vw,76px)">About<br>The ParLab</h1>
-    <div class="sub">A free bridge lab that runs on your own computer. Made by Prajjwal, Scottish internationalist, with a lot of help from the open-source tools below.</div></section>
+    <div class="sub">A free bridge lab that runs on your own computer. Made by Prajjwal, with a lot of help from the open-source tools below.</div></section>
   <section class="grid2 sec">
     <div class="card"><div class="hand">what it is</div>
       <p>The ParLab settles bidding arguments with evidence. It deals hands that fit a situation, lets a bridge robot bid them for each call you're comparing, scores everything double dummy and shows which call wins, and when.</p>
       <p>It's a hobby project, built to answer questions like "do preempts gain more than they cost?". Results are evidence, not proof: see <a href="#/help/read">reading the results</a>.</p>
       <p class="small muted">Version ${esc(st.version || "")} \u00b7 everything stays on your computer; nothing is uploaded.</p></div>
     <div class="card" id="feedback"><div class="hand">tell me what you think</div><h2 style="margin:4px 0 8px">Feedback</h2>
-      <p class="small">Bugs, confusing bits, ideas, results that look wrong: all welcome.</p>
+      <p class="small">Bugs, confusing bits, ideas, results that look wrong: all welcome. Write to <a href="mailto:${esc(s.feedback_email || "feedback.theparlab@gmail.com")}"><b>${esc(s.feedback_email || "feedback.theparlab@gmail.com")}</b></a>, or use the form below.</p>
       <div class="chips" id="fbtype">${["Something's broken", "Confusing", "Idea", "Result looks wrong", "Other"].map((t, i) => `<button type="button" class="chip ${i === 0 ? "on" : ""}">${t}</button>`).join("")}</div>
       <label class="f" style="margin-top:12px">What happened, or what would you like?<textarea id="fbmsg" style="min-height:110px" placeholder="What were you trying to do? What did you expect? What happened instead?"></textarea></label>
       <label class="f" style="margin-top:10px">Your name<input type="text" id="fbname" value="${esc(s.your_name || "")}"></label>
       ${S.exp ? `<label class="chk" style="margin-top:10px"><input type="checkbox" id="fbexp" checked><span>Attach the experiment I last opened ("${esc(S.exp.name || "untitled")}") so it can be reproduced</span></label>` : ""}
-      <div class="chips" style="margin-top:14px"><button class="btn go" type="button" id="fbgh">Send via GitHub</button>
-        ${s.feedback_email ? `<button class="btn" type="button" id="fbmail">Send by email</button>` : ""}<button class="btn" type="button" id="fbcopy">Copy the text</button></div>
-      <p class="hint">GitHub opens a page with your feedback filled in (a free GitHub account is needed to post it). No account? Copy the text and send it however you like.</p></div>
+      <div class="chips" style="margin-top:14px"><button class="btn go" type="button" id="fbmail">Send by email</button>
+        <button class="btn" type="button" id="fbgh">Send via GitHub</button><button class="btn" type="button" id="fbcopy">Copy the text</button></div>
+      <p class="hint"><b>Send by email</b> opens your email app with everything filled in, addressed to ${esc(s.feedback_email || "feedback.theparlab@gmail.com")}. No email app set up? Use <b>Copy the text</b> and paste it into an email. GitHub needs a free GitHub account.</p></div>
   </section>
   <section class="sec"><div class="sec-head"><h2>Credits</h2><span class="muted">the ParLab stands on these shoulders</span></div>
     <div class="grid2">
@@ -1347,7 +1347,7 @@ async function pageAbout(anchor) {
   $("#fbgh").onclick = async () => { const fb = build(); if (!fb.msg) return toast("Write something first"); await saveLocal(fb);
     window.open(`https://github.com/${s.github_repo || "prajjwal-mayur/The-ParLab"}/issues/new?title=${encodeURIComponent(fb.title)}&body=${encodeURIComponent(fb.body)}`, "_blank"); toast("Thanks!"); };
   if ($("#fbmail")) $("#fbmail").onclick = async () => { const fb = build(); if (!fb.msg) return toast("Write something first"); await saveLocal(fb);
-    location.href = `mailto:${s.feedback_email}?subject=${encodeURIComponent("The ParLab: " + fb.title)}&body=${encodeURIComponent(fb.body)}`; };
+    location.href = `mailto:${s.feedback_email || "feedback.theparlab@gmail.com"}?subject=${encodeURIComponent("The ParLab: " + fb.title)}&body=${encodeURIComponent(fb.body)}`; };
   $("#fbcopy").onclick = async () => { const fb = build(); if (!fb.msg) return toast("Write something first"); await saveLocal(fb);
     try { await navigator.clipboard.writeText(fb.title + "\n\n" + fb.body); toast("Copied - paste it into an email or message"); } catch (e) { toast("Couldn't copy - select the text yourself"); } };
   if (anchor) setTimeout(() => $("#" + anchor)?.scrollIntoView({behavior: "smooth"}), 50);
@@ -1459,7 +1459,7 @@ function pageHelp(anchor) {
     <p><b>"I couldn't find deals that fit".</b> Your conditions contradict each other or are extremely rare. Press Check to test them, and loosen them.</p>
     <p><b>Does Ben play my system?</b> No: he plays GIB's 2/1 system (see <a href="#/help/ben">How Ben bids</a>). Partner's and the opponents' calls follow it, not your partnership's.</p>
     <p><b>The top-right pill says Ben is offline.</b> Click it: it walks you through getting him online.</p>
-    <p><b>Something looks wrong.</b> Please use <a href="#/about/feedback">Send feedback</a> (bottom of every page): it can attach your experiment so the problem can be reproduced.</p></div>
+    <p><b>Something looks wrong.</b> Email <a href="mailto:feedback.theparlab@gmail.com">feedback.theparlab@gmail.com</a>, or use <a href="#/about/feedback">Send feedback</a> (bottom of every page): it can attach your experiment so the problem can be reproduced.</p></div>
   </div>`;
   if (anchor) setTimeout(() => $("#h-" + anchor)?.scrollIntoView({behavior: "smooth"}), 50);
 }
