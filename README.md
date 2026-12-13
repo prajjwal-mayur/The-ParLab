@@ -81,7 +81,7 @@ Experiments and results are saved under the names you give them in the `data` fo
 
 ## 4. Feedback
 
-Use **Send feedback** at the bottom of any page (it opens the About page). It can attach the experiment you last opened so the problem can be reproduced, and sends it as a GitHub issue (free account needed) or lets you copy the text.
+Email **feedback.theparlab@gmail.com**, or use **Send feedback** at the bottom of any page (it opens the About page). It can attach the experiment you last opened so the problem can be reproduced, and sends it as a GitHub issue (free account needed) or lets you copy the text.
 
 ## 5. Updating
 
@@ -101,6 +101,9 @@ Everything runs on your own computer: no account, subscription or internet conne
 ## Caveats
 
 Partner and the opponents bid like Ben, not like your partnership. Double dummy assumes perfect play. A 95% range that includes zero means "can't tell", not "equal". Treat results as evidence, not proof.
+
+## Licence
+The ParLab is free software, released under the **GNU General Public License v3.0** (see `LICENSE`). You may use, share and change it; if you distribute a changed version, it must stay under the same licence with its source code available.
 
 ## Credits
 Bidding by [Ben](https://github.com/lorserker/ben) (Lorand Dali and contributors, GPL-3.0). Double dummy analysis by [endplay](https://github.com/dominicprice/endplay).

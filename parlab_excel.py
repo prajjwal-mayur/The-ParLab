@@ -318,6 +318,7 @@ def build(result):
         ("Par", "The score if both sides bid perfectly with all cards visible."),
         ("Caveats", "Partner and the opponents bid like Ben (GIB's 2/1 system), not like your partnership. Play is double dummy."),
         ("Credits", "Bidding: Ben (github.com/lorserker/ben). Double dummy: DDS via endplay. Made with The ParLab."),
+        ("Feedback", "feedback.theparlab@gmail.com  \u00b7  github.com/prajjwal-mayur/The-ParLab"),
     ]
     for i, (k, v) in enumerate(notes):
         wr.cell(row=4 + i, column=1, value=k).font = f(bold=True)
